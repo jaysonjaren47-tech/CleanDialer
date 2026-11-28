@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+    paths:
+      - 'CleanDialer.zip'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project from zip
+        run: |
+          if [ -f CleanDialer.zip ]; then
+            unzip -q -o CleanDialer.zip -d _unpacked
+            cp -r _unpacked/CleanDialer/. .
+            rm -rf _unpacked
+          fi
+          ls
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanDialer-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Save the unpacked source files into the repo
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A -- . ':!.github'
+          git diff --cached --quiet || (git commit -m "Add project source files" && git push)
