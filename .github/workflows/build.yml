@@ -68,4 +68,3 @@ jobs:
           git add build-log.txt
           git commit -qm "Build log for run $GITHUB_RUN_ID"
           git push -q --force origin build-logs
-          
