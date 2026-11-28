@@ -1,0 +1,229 @@
+package com.jason.cleandialer
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTimeFilled
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Voicemail
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Favorites("Favorites", Icons.Filled.Star),
+    Recents("Recents", Icons.Filled.AccessTimeFilled),
+    Contacts("Contacts", Icons.Filled.Person),
+    Keypad("Keypad", Icons.Filled.Dialpad),
+    Voicemail("Voicemail", Icons.Filled.Voicemail),
+}
+
+class MainActivity : ComponentActivity() {
+
+    /** A number passed in by another app (tap on a phone number) lands on the keypad. */
+    private var dialNumber by mutableStateOf<String?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        AppSettings.init(this)
+        CallService.createChannel(this)
+        dialNumber = numberFrom(intent)
+        setContent { DialerTheme { DialerApp(dialNumber) { dialNumber = null } } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        dialNumber = numberFrom(intent)
+    }
+
+    private fun numberFrom(intent: Intent?): String? =
+        if (intent?.action == Intent.ACTION_DIAL || intent?.action == Intent.ACTION_VIEW)
+            intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() }
+        else null
+}
+
+private fun requiredPermissions(): Array<String> {
+    val list = mutableListOf(
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.WRITE_CONTACTS,
+        Manifest.permission.READ_CALL_LOG,
+        Manifest.permission.WRITE_CALL_LOG,
+        Manifest.permission.CALL_PHONE,
+        Manifest.permission.READ_PHONE_STATE,
+        Manifest.permission.READ_PHONE_NUMBERS,
+        Manifest.permission.ANSWER_PHONE_CALLS,
+    )
+    if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
+    return list.toTypedArray()
+}
+
+private fun isDefaultDialer(context: Context): Boolean {
+    val rm = context.getSystemService(RoleManager::class.java)
+    return rm.isRoleAvailable(RoleManager.ROLE_DIALER) && rm.isRoleHeld(RoleManager.ROLE_DIALER)
+}
+
+@Composable
+private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
+    val context = LocalContext.current
+    var tab by remember { mutableStateOf(Tab.Keypad) }
+    var showSettings by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var isDefault by remember { mutableStateOf(isDefaultDialer(context)) }
+    var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
+    var calls by remember { mutableStateOf<List<CallEntry>>(emptyList()) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { refresh++ }
+
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        isDefault = isDefaultDialer(context)
+        refresh++
+    }
+
+    // Ask for permissions once at the start.
+    LaunchedEffect(Unit) {
+        val missing = requiredPermissions().filter { !context.has(it) }
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    // Reload data whenever we come back to the app or permissions change.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        isDefault = isDefaultDialer(context)
+        refresh++
+    }
+    LaunchedEffect(refresh) {
+        val (c, l) = withContext(Dispatchers.IO) {
+            ContactsRepo.loadAll(context) to CallLogRepo.load(context)
+        }
+        contacts = c
+        calls = l
+    }
+
+    // Jump to the keypad when another app asks us to dial a number.
+    LaunchedEffect(incomingNumber) { if (incomingNumber != null) tab = Tab.Keypad }
+
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            if (!isDefault) {
+                DefaultBanner {
+                    val rm = context.getSystemService(RoleManager::class.java)
+                    if (rm.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                        roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+                    }
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                when (tab) {
+                    Tab.Favorites -> FavoritesScreen(contacts, onChanged = { refresh++ })
+                    Tab.Recents -> RecentsScreen(calls, contacts, onOpenSettings = { showSettings = true })
+                    Tab.Contacts -> ContactsScreen(contacts)
+                    Tab.Keypad -> androidx.compose.runtime.key(incomingNumber) {
+                        KeypadScreen(contacts, incomingNumber.orEmpty())
+                    }
+                    Tab.Voicemail -> VoicemailScreen(contacts)
+                }
+            }
+        }
+
+        TabBar(
+            selected = tab,
+            onSelect = { tab = it; if (it != Tab.Keypad) onNumberUsed() },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        if (showSettings) SettingsScreen(onBack = { showSettings = false })
+    }
+}
+
+@Composable
+private fun DefaultBanner(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Make this your default Phone app to receive and place calls with it.",
+            color = colors.text, fontSize = 14.sp, modifier = Modifier.weight(1f),
+        )
+        Text("Set", color = colors.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+@Composable
+private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(36.dp))
+            .padding(6.dp),
+    ) {
+        Tab.values().forEach { t ->
+            val active = t == selected
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(if (active) colors.barSelected else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable { onSelect(t) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(t.icon, t.label, tint = if (active) colors.accent else colors.text, modifier = Modifier.padding(bottom = 2.dp))
+                Text(t.label, color = if (active) colors.accent else colors.text, fontSize = 11.sp)
+            }
+        }
+    }
+}
