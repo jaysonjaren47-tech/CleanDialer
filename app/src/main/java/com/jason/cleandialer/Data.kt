@@ -24,12 +24,13 @@ data class CallEntry(
     val date: Long,
     val durationSec: Long,
     val count: Int,
+    val ids: List<Long> = emptyList(),
 ) {
     val isMissed get() = type == CallLog.Calls.MISSED_TYPE || type == CallLog.Calls.REJECTED_TYPE
     val isOutgoing get() = type == CallLog.Calls.OUTGOING_TYPE
 }
 
-data class CallerInfo(val name: String?, val photoUri: String?)
+data class CallerInfo(val name: String?, val photoUri: String?, val contactId: Long? = null)
 
 fun Context.has(permission: String) =
     ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -61,10 +62,11 @@ object ContactLookup {
         val projection = arrayOf(
             ContactsContract.PhoneLookup.DISPLAY_NAME,
             ContactsContract.PhoneLookup.PHOTO_URI,
+            ContactsContract.PhoneLookup._ID,
         )
         return try {
             context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
-                if (c.moveToFirst()) CallerInfo(c.getString(0), c.getString(1)) else CallerInfo(null, null)
+                if (c.moveToFirst()) CallerInfo(c.getString(0), c.getString(1), c.getLong(2)) else CallerInfo(null, null)
             } ?: CallerInfo(null, null)
         } catch (e: Exception) {
             CallerInfo(null, null)
@@ -123,6 +125,7 @@ object CallLogRepo {
             CallLog.Calls.TYPE,
             CallLog.Calls.DATE,
             CallLog.Calls.DURATION,
+            CallLog.Calls._ID,
         )
         val raw = mutableListOf<CallEntry>()
         try {
@@ -137,6 +140,7 @@ object CallLogRepo {
                         date = c.getLong(3),
                         durationSec = c.getLong(4),
                         count = 1,
+                        ids = listOf(c.getLong(5)),
                     )
                 }
             }
@@ -148,11 +152,39 @@ object CallLogRepo {
         for (entry in raw) {
             val last = merged.lastOrNull()
             if (last != null && last.number == entry.number && last.type == entry.type) {
-                merged[merged.lastIndex] = last.copy(count = last.count + 1)
+                merged[merged.lastIndex] = last.copy(count = last.count + 1, ids = last.ids + entry.ids)
             } else {
                 merged += entry
             }
         }
         return merged
     }
+}
+
+/** Deletes call-log rows by id. Returns true if something was removed. */
+fun deleteCallLogEntries(context: Context, ids: List<Long>): Boolean {
+    if (ids.isEmpty()) return false
+    return try {
+        context.contentResolver.delete(
+            CallLog.Calls.CONTENT_URI, "${CallLog.Calls._ID} IN (${ids.joinToString(",")})", null
+        ) > 0
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/** Wipes the whole call log. */
+fun clearCallLog(context: Context): Boolean = try {
+    context.contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null)
+    true
+} catch (e: Exception) {
+    false
+}
+
+/** Permanently deletes a contact (all of its numbers, emails and so on). */
+fun deleteContact(context: Context, contactId: Long): Boolean = try {
+    val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, contactId.toString())
+    context.contentResolver.delete(uri, null, null) > 0
+} catch (e: Exception) {
+    false
 }

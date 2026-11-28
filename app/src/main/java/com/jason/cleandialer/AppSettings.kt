@@ -39,7 +39,7 @@ object AppSettings {
         private set
     var boldText by mutableStateOf(true)
         private set
-    var incomingStyle by mutableStateOf(IncomingStyle.FullScreen)
+    var incomingStyle by mutableStateOf(IncomingStyle.Banner)
         private set
     var slideMode by mutableStateOf(SlideMode.OnlyLocked)
         private set
@@ -53,7 +53,7 @@ object AppSettings {
         themeMode = p.getString("theme", null)?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.System
         fontSize = p.getString("font", null)?.let { runCatching { FontSizeOption.valueOf(it) }.getOrNull() } ?: FontSizeOption.Medium
         boldText = p.getBoolean("bold", true)
-        incomingStyle = p.getString("incoming", null)?.let { runCatching { IncomingStyle.valueOf(it) }.getOrNull() } ?: IncomingStyle.FullScreen
+        incomingStyle = p.getString("incoming", null)?.let { runCatching { IncomingStyle.valueOf(it) }.getOrNull() } ?: IncomingStyle.Banner
         slideMode = p.getString("slide", null)?.let { runCatching { SlideMode.valueOf(it) }.getOrNull() } ?: SlideMode.OnlyLocked
     }
 

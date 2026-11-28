@@ -50,7 +50,7 @@ private val keys = listOf(
 fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
     val context = LocalContext.current
     var number by remember { mutableStateOf(initialNumber) }
-    var simChoices by remember { mutableStateOf<List<android.telecom.PhoneAccountHandle>?>(null) }
+    val callStarter = rememberCallStarter()
 
     // Contact suggestion as you type: first contact whose number contains what has been typed.
     val digits = number.filter { it.isDigit() }
@@ -61,8 +61,8 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
 
     fun call() {
         if (number.isBlank()) return
-        val sims = callCapableAccounts(context)
-        if (sims.size > 1) simChoices = sims else placeCall(context, number)
+        // Asks which SIM to use when there are two, calls straight away with one. Works for USSD codes too.
+        callStarter(number)
     }
 
     Column(
@@ -153,25 +153,6 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
 
         // Space so the content clears the floating tab bar.
         Spacer(Modifier.height(110.dp))
-    }
-
-    val sims = simChoices
-    if (sims != null) {
-        AlertDialog(
-            onDismissRequest = { simChoices = null },
-            title = { Text("Call with") },
-            text = {
-                Column {
-                    sims.forEachIndexed { i, handle ->
-                        TextButton(onClick = {
-                            simChoices = null
-                            placeCall(context, number, handle)
-                        }) { Text(accountLabel(context, handle, i)) }
-                    }
-                }
-            },
-            confirmButton = {},
-        )
     }
 }
 

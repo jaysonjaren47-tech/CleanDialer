@@ -15,12 +15,15 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 
-/** Round avatar bitmap for the pill: the contact photo if there is one, otherwise a letter on a purple circle. */
+/** Round avatar bitmap for the pills: the contact photo if there is one, otherwise a letter on a purple circle. */
 fun circleAvatarBitmap(context: Context, name: String, photoUri: String?, sizePx: Int): Bitmap {
     val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
@@ -55,8 +58,10 @@ fun circleAvatarBitmap(context: Context, name: String, photoUri: String?, sizePx
 }
 
 /**
- * The iPhone-style call pill: a floating rounded bar at the top of the screen with the caller's photo,
- * name, and red/green buttons. It is drawn over other apps, so it needs "Display over other apps".
+ * The iPhone-style incoming call pill: a floating rounded bar at the top of the screen with the caller's photo,
+ * name, and red/green buttons. It slides in from the top, tap it to open the full call screen,
+ * swipe it up to put it away and answer later from the notification.
+ * It is drawn over other apps, so it needs "Display over other apps".
  */
 class IncomingPill(private val context: Context) {
 
@@ -72,13 +77,14 @@ class IncomingPill(private val context: Context) {
         onAnswer: () -> Unit,
         onDecline: () -> Unit,
         onOpen: () -> Unit,
+        onSwipedAway: () -> Unit,
     ) {
         if (view != null || !canShow(context)) return
 
         val root = LayoutInflater.from(context).inflate(R.layout.incoming_pill, null)
         val density = context.resources.displayMetrics.density
 
-        // Keep the pill below the status bar / camera cutout area.
+        // Keep the pill clear of the status bar / camera cutout area.
         val statusId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusHeight = if (statusId > 0) context.resources.getDimensionPixelSize(statusId) else (24 * density).toInt()
         root.setPadding(root.paddingLeft, statusHeight / 2, root.paddingRight, root.paddingBottom)
@@ -89,7 +95,47 @@ class IncomingPill(private val context: Context) {
         root.findViewById<TextView>(R.id.pill_label).text = label
         root.findViewById<View>(R.id.pill_accept).setOnClickListener { hide(); onAnswer() }
         root.findViewById<View>(R.id.pill_decline).setOnClickListener { hide(); onDecline() }
-        root.findViewById<View>(R.id.pill_body).setOnClickListener { hide(); onOpen() }
+
+        // Tap the body = open full screen. Drag it upward and let go = dismiss (the call keeps ringing silently).
+        val body = root.findViewById<View>(R.id.pill_body)
+        body.setOnTouchListener(object : View.OnTouchListener {
+            private var downY = 0f
+            private var dragging = false
+
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downY = e.rawY
+                        dragging = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = e.rawY - downY
+                        if (dy < -6 * density) dragging = true
+                        if (dragging) root.translationY = minOf(0f, dy)
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dy = e.rawY - downY
+                        when {
+                            !dragging -> {
+                                v.performClick()
+                                hide()
+                                onOpen()
+                            }
+                            dy < -root.height * 0.3f -> slideOut { onSwipedAway() }
+                            else -> root.animate().translationY(0f).setDuration(180).start()
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        root.animate().translationY(0f).setDuration(180).start()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -102,15 +148,42 @@ class IncomingPill(private val context: Context) {
         try {
             windowManager.addView(root, params)
             view = root
+            // Slide in from above the screen with a small bounce.
+            root.alpha = 0f
+            root.post {
+                root.translationY = -(root.height + 120 * density)
+                root.alpha = 1f
+                root.animate()
+                    .translationY(0f)
+                    .setDuration(420)
+                    .setInterpolator(OvershootInterpolator(0.9f))
+                    .start()
+            }
         } catch (e: Exception) {
             view = null
         }
+    }
+
+    /** Slides the pill up off the screen, then removes it and runs [after]. */
+    private fun slideOut(after: () -> Unit) {
+        val v = view ?: return
+        v.animate()
+            .translationY(-(v.height + 120f))
+            .alpha(0f)
+            .setDuration(240)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                hide()
+                after()
+            }
+            .start()
     }
 
     fun hide() {
         val v = view ?: return
         view = null
         try {
+            v.animate().cancel()
             windowManager.removeView(v)
         } catch (e: Exception) {
             // already removed

@@ -108,6 +108,7 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(Tab.Keypad) }
     var showSettings by remember { mutableStateOf(false) }
+    var detailId by remember { mutableStateOf<Long?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var isDefault by remember { mutableStateOf(isDefaultDialer(context)) }
     var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
@@ -156,11 +157,27 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
                     }
                 }
             }
+            val canOverlay = remember(refresh, isDefault) { android.provider.Settings.canDrawOverlays(context) }
+            if (isDefault && !canOverlay) {
+                PermissionBanner("Allow the floating call pill: it shows incoming calls and your call in progress over other apps.") {
+                    context.startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + context.packageName),
+                        )
+                    )
+                }
+            }
             Box(Modifier.weight(1f)) {
                 when (tab) {
-                    Tab.Favorites -> FavoritesScreen(contacts, onChanged = { refresh++ })
-                    Tab.Recents -> RecentsScreen(calls, contacts, onOpenSettings = { showSettings = true })
-                    Tab.Contacts -> ContactsScreen(contacts)
+                    Tab.Favorites -> FavoritesScreen(contacts, onChanged = { refresh++ }, onOpenContact = { detailId = it.id })
+                    Tab.Recents -> RecentsScreen(
+                        calls, contacts,
+                        onOpenSettings = { showSettings = true },
+                        onOpenContact = { detailId = it.id },
+                        onChanged = { refresh++ },
+                    )
+                    Tab.Contacts -> ContactsScreen(contacts, onOpenContact = { detailId = it.id }, onChanged = { refresh++ })
                     Tab.Keypad -> androidx.compose.runtime.key(incomingNumber) {
                         KeypadScreen(contacts, incomingNumber.orEmpty())
                     }
@@ -175,7 +192,30 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
+        val detail = contacts.firstOrNull { it.id == detailId }
+        if (detail != null) {
+            ContactDetailScreen(detail, contacts, onBack = { detailId = null }, onChanged = { refresh++ })
+        }
+
         if (showSettings) SettingsScreen(onBack = { showSettings = false })
+    }
+}
+
+@Composable
+private fun PermissionBanner(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = colors.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text("Allow", color = colors.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 12.dp))
     }
 }
 

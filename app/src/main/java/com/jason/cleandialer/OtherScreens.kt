@@ -81,8 +81,9 @@ fun setStarred(context: Context, contactId: Long, starred: Boolean): Boolean {
  * [onChanged] reloads the contact list after a star is added or removed.
  */
 @Composable
-fun FavoritesScreen(contacts: List<Contact>, onChanged: () -> Unit) {
+fun FavoritesScreen(contacts: List<Contact>, onChanged: () -> Unit, onOpenContact: (Contact) -> Unit) {
     val context = LocalContext.current
+    val callStarter = rememberCallStarter()
     val favorites = contacts.filter { it.starred }.distinctBy { it.id }
     var editing by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
@@ -135,7 +136,7 @@ fun FavoritesScreen(contacts: List<Contact>, onChanged: () -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { if (!editing) placeCall(context, c.number) }
+                            .clickable { if (!editing) callStarter(c.number) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -163,7 +164,7 @@ fun FavoritesScreen(contacts: List<Contact>, onChanged: () -> Unit) {
                         if (!editing) {
                             Icon(
                                 Icons.Outlined.Info, "Contact info", tint = colors.accent,
-                                modifier = Modifier.size(28.dp).clickable { openContact(context, c.id) },
+                                modifier = Modifier.size(28.dp).clickable { onOpenContact(c) },
                             )
                         }
                     }

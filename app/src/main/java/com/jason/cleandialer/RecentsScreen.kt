@@ -1,11 +1,14 @@
 package com.jason.cleandialer
 
-import android.provider.CallLog
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,15 +18,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,24 +39,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 
+/**
+ * Call history. Tap a row to call back, tap the picture or the (i) to open the contact (or save an unknown
+ * number), long-press a row to delete it, or use Edit to remove several / clear everything.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun RecentsScreen(entries: List<CallEntry>, contacts: List<Contact>, onOpenSettings: () -> Unit) {
+fun RecentsScreen(
+    entries: List<CallEntry>,
+    contacts: List<Contact>,
+    onOpenSettings: () -> Unit,
+    onOpenContact: (Contact) -> Unit,
+    onChanged: () -> Unit,
+) {
     val context = LocalContext.current
+    val callStarter = rememberCallStarter()
     var missedOnly by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<CallEntry?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
 
-    // Resolve a display name for each entry from the call log's cached name or our contacts.
-    fun nameOf(e: CallEntry): String? =
-        e.name ?: contacts.firstOrNull { sameNumber(it.number, e.number) }?.name
+    fun contactFor(e: CallEntry): Contact? = contacts.firstOrNull { sameNumber(it.number, e.number) }
+    fun nameOf(e: CallEntry): String? = e.name ?: contactFor(e)?.name
 
     val shown = entries.filter { e ->
         (!missedOnly || e.isMissed) &&
@@ -58,18 +79,51 @@ fun RecentsScreen(entries: List<CallEntry>, contacts: List<Contact>, onOpenSetti
                 e.number.contains(query))
     }
 
+    fun delete(e: CallEntry) {
+        if (deleteCallLogEntries(context, e.ids)) onChanged()
+        else Toast.makeText(context, "Could not delete", Toast.LENGTH_SHORT).show()
+    }
+
     Column(Modifier.fillMaxSize()) {
-        // Header: All / Missed segmented control
-        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Row(
-                Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.surface)
-                    .padding(4.dp),
-            ) {
-                Segment("All", !missedOnly) { missedOnly = false }
-                Segment("Missed", missedOnly) { missedOnly = true }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (editing) "Done" else "Edit",
+                    color = colors.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.surface)
+                        .clickable { editing = !editing }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+                if (editing) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Clear",
+                        color = colors.red,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.surface)
+                            .clickable { confirmClear = true }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            if (!editing) {
+                Row(
+                    Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.surface)
+                        .padding(4.dp),
+                ) {
+                    Segment("All", !missedOnly) { missedOnly = false }
+                    Segment("Missed", missedOnly) { missedOnly = true }
+                }
             }
             Box(
                 Modifier
@@ -84,24 +138,40 @@ fun RecentsScreen(entries: List<CallEntry>, contacts: List<Contact>, onOpenSetti
 
         SearchBar(query) { query = it }
 
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 120.dp)) {
-            items(shown) { e ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+            itemsIndexed(shown, key = { index, e -> "${e.ids.firstOrNull() ?: index}_$index" }) { _, e ->
+                val contact = contactFor(e)
                 val name = nameOf(e)
                 val title = name ?: e.number.ifBlank { "Unknown" }
                 val subtitle = if (name != null) {
-                    val label = contacts.firstOrNull { sameNumber(it.number, e.number) }?.label ?: "Mobile"
+                    val label = contact?.label ?: "Mobile"
                     if (e.count > 1) "$label (${e.count})" else label
                 } else if (e.count > 1) "(${e.count})" else "Unknown number"
-                val photo = contacts.firstOrNull { sameNumber(it.number, e.number) }?.photoUri
+
+                fun openCard() {
+                    if (contact != null) onOpenContact(contact) else addContact(context, e.number)
+                }
 
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { placeCall(context, e.number) }
+                        .combinedClickable(
+                            onClick = { if (!editing) callStarter(e.number) },
+                            onLongClick = { pendingDelete = e },
+                        )
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(title, photo, 52.dp)
+                    if (editing) {
+                        Icon(
+                            Icons.Filled.RemoveCircle, "Delete", tint = colors.red,
+                            modifier = Modifier.size(28.dp).clickable { delete(e) },
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Box(Modifier.clip(CircleShape).clickable { openCard() }) {
+                        Avatar(title, contact?.photoUri, 52.dp)
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -114,33 +184,66 @@ fun RecentsScreen(entries: List<CallEntry>, contacts: List<Contact>, onOpenSetti
                         )
                         Text(subtitle, color = colors.secondary, fontSize = 15.sp, maxLines = 1)
                     }
-                    Text(
-                        if (e.durationSec > 0 && !e.isMissed && isToday(e.date)) formatDuration(e.durationSec)
-                        else formatCallDate(e.date),
-                        color = colors.secondary,
-                        fontSize = 15.sp,
-                    )
+                    Text(formatCallDate(e.date), color = colors.secondary, fontSize = 15.sp)
                     Spacer(Modifier.width(10.dp))
-                    Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(colors.surface),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Call, "Call back", tint = colors.accent, modifier = Modifier.size(18.dp))
-                    }
+                    Icon(
+                        Icons.Outlined.Info, "Contact info", tint = colors.accent,
+                        modifier = Modifier.size(28.dp).clickable { openCard() },
+                    )
                 }
             }
         }
     }
-}
 
-private fun isToday(millis: Long) = formatCallDate(millis).contains(":")
+    val target = pendingDelete
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Delete from Recents?", color = colors.text, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "${nameOf(target) ?: target.number.ifBlank { "Unknown" }}" +
+                        if (target.count > 1) " (${target.count} calls)" else "",
+                    color = colors.secondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingDelete = null; delete(target) }) {
+                    Text("Delete", color = colors.red, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = colors.accent) } },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Clear all recents?", color = colors.text, fontWeight = FontWeight.Bold) },
+            text = { Text("Your whole call history will be deleted from this phone.", color = colors.secondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    editing = false
+                    if (clearCallLog(context)) onChanged()
+                    else Toast.makeText(context, "Could not clear", Toast.LENGTH_SHORT).show()
+                }) { Text("Clear All", color = colors.red, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel", color = colors.accent) } },
+        )
+    }
+}
 
 @Composable
 private fun Segment(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.key else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (selected) colors.key else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,

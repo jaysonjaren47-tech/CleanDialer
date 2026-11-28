@@ -1,9 +1,14 @@
 package com.jason.cleandialer
 
+import android.os.Build
+import android.os.OutcomeReceiver
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.InCallService
 import android.telecom.VideoProfile
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,10 +25,26 @@ object CallManager {
     private val _snapshot = MutableStateFlow(CallsSnapshot(emptyList(), 0L))
     val snapshot: StateFlow<CallsSnapshot> = _snapshot.asStateFlow()
 
-    private val _audio = MutableStateFlow<CallAudioState?>(null)
-    val audio: StateFlow<CallAudioState?> = _audio.asStateFlow()
+    // Buttons read these two flows. They flip immediately when tapped and are then corrected
+    // by whatever the system reports back, so the buttons always feel responsive.
+    private val _speakerOn = MutableStateFlow(false)
+    val speakerOn: StateFlow<Boolean> = _speakerOn.asStateFlow()
+
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+
+    /** True while the full call screen is on the display. The floating call pill shows when it is not. */
+    private val _screenVisible = MutableStateFlow(false)
+    val screenVisible: StateFlow<Boolean> = _screenVisible.asStateFlow()
+
+    fun setScreenVisible(visible: Boolean) {
+        _screenVisible.value = visible
+    }
 
     var service: InCallService? = null
+
+    // Android 14+ reports audio devices as "endpoints" (earpiece, speaker, bluetooth, wired headset).
+    private var endpoints: List<CallEndpoint> = emptyList()
 
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) = publish()
@@ -47,9 +68,30 @@ object CallManager {
         _snapshot.value = CallsSnapshot(current.calls - call, current.version + 1)
     }
 
+    // ---- audio state coming back from the system ------------------------------------------------
+
+    /** Older audio callback (all Android versions). */
     fun onAudioStateChanged(state: CallAudioState?) {
-        _audio.value = state
+        if (state == null) return
+        _speakerOn.value = state.route == CallAudioState.ROUTE_SPEAKER
+        _muted.value = state.isMuted
     }
+
+    /** Android 14+: the active audio device changed. */
+    fun onEndpointChanged(endpoint: CallEndpoint) {
+        _speakerOn.value = endpoint.endpointType == CallEndpoint.TYPE_SPEAKER
+    }
+
+    /** Android 14+: the list of audio devices changed. */
+    fun onEndpointsAvailable(list: List<CallEndpoint>) {
+        endpoints = list
+    }
+
+    fun onMuteChanged(muted: Boolean) {
+        _muted.value = muted
+    }
+
+    // ---- picking calls --------------------------------------------------------------------------
 
     /** The call the user should be looking at: ringing first, then active, then anything else. */
     fun primaryCall(): Call? {
@@ -60,6 +102,17 @@ object CallManager {
             ?: calls.firstOrNull { it.state == Call.STATE_HOLDING }
             ?: calls.firstOrNull()
     }
+
+    /** A call that is connected, being dialed or on hold (not ringing, not choosing a SIM, not ended). */
+    fun ongoingCall(): Call? = _snapshot.value.calls.firstOrNull {
+        it.state == Call.STATE_ACTIVE ||
+            it.state == Call.STATE_DIALING ||
+            it.state == Call.STATE_CONNECTING ||
+            it.state == Call.STATE_HOLDING ||
+            it.state == Call.STATE_PULLING_CALL
+    }
+
+    // ---- actions --------------------------------------------------------------------------------
 
     fun answer(call: Call) = call.answer(VideoProfile.STATE_AUDIO_ONLY)
 
@@ -74,18 +127,48 @@ object CallManager {
     }
 
     fun toggleMute() {
-        val muted = _audio.value?.isMuted ?: false
-        service?.setMuted(!muted)
+        val svc = service ?: return
+        val wantMuted = !_muted.value
+        _muted.value = wantMuted
+        svc.setMuted(wantMuted)
     }
 
     fun toggleSpeaker() {
-        val route = _audio.value?.route ?: CallAudioState.ROUTE_EARPIECE
-        val next = if (route == CallAudioState.ROUTE_SPEAKER) {
-            CallAudioState.ROUTE_EARPIECE
-        } else {
-            CallAudioState.ROUTE_SPEAKER
+        val svc = service ?: return
+        val wantSpeaker = !_speakerOn.value
+        _speakerOn.value = wantSpeaker
+
+        if (Build.VERSION.SDK_INT >= 34 && endpoints.isNotEmpty()) {
+            val target = if (wantSpeaker) {
+                endpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_SPEAKER }
+            } else {
+                // Speaker off: prefer a Bluetooth or wired headset if one is connected, otherwise the earpiece.
+                endpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_BLUETOOTH }
+                    ?: endpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_WIRED_HEADSET }
+                    ?: endpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_EARPIECE }
+            }
+            if (target != null) {
+                svc.requestCallEndpointChange(
+                    target,
+                    ContextCompat.getMainExecutor(svc),
+                    object : OutcomeReceiver<Void, CallEndpointException> {
+                        override fun onResult(result: Void?) {}
+                        override fun onError(error: CallEndpointException) {
+                            legacyRoute(svc, wantSpeaker)
+                        }
+                    },
+                )
+                return
+            }
         }
-        service?.setAudioRoute(next)
+        legacyRoute(svc, wantSpeaker)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun legacyRoute(svc: InCallService, wantSpeaker: Boolean) {
+        svc.setAudioRoute(
+            if (wantSpeaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE
+        )
     }
 
     fun sendDigit(call: Call, digit: Char) {

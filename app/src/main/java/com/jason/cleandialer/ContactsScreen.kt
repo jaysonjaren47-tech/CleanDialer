@@ -1,6 +1,8 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,11 +44,13 @@ private fun sectionOf(name: String): String {
     return if (c.isLetter()) c.toString() else "#"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ContactsScreen(contacts: List<Contact>) {
+fun ContactsScreen(contacts: List<Contact>, onOpenContact: (Contact) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    var pendingDelete by remember { mutableStateOf<Contact?>(null) }
     val listState = rememberLazyListState()
 
     // One row per person (first number), filtered by the search text.
@@ -106,7 +110,10 @@ fun ContactsScreen(contacts: List<Contact>) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { openContact(context, c.id) }
+                                .combinedClickable(
+                                    onClick = { onOpenContact(c) },
+                                    onLongClick = { pendingDelete = c },
+                                )
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -142,5 +149,28 @@ fun ContactsScreen(contacts: List<Contact>) {
                 }
             }
         }
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = colors.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            title = { Text("Delete ${target.name}?", color = colors.text, fontWeight = FontWeight.Bold) },
+            text = { Text("This removes the contact and all its details from your phone.", color = colors.secondary) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    pendingDelete = null
+                    if (deleteContact(context, target.id)) onChanged()
+                    else android.widget.Toast.makeText(context, "Could not delete this contact", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Delete", color = colors.red, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel", color = colors.accent)
+                }
+            },
+        )
     }
 }

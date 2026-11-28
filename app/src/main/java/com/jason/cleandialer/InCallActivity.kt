@@ -3,12 +3,16 @@ package com.jason.cleandialer
 import android.content.Intent
 import android.os.Bundle
 import android.telecom.Call
-import android.telecom.CallAudioState
+import android.telecom.PhoneAccountHandle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,13 +23,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
@@ -47,32 +49,66 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** Full-screen call screen: dialing, in-call controls and incoming call (answer / decline). */
 class InCallActivity : ComponentActivity() {
+
+    private var slideRequested by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppSettings.init(this)
-        setContent { DialerTheme { CallUI(onFinish = { finish() }) } }
+        slideRequested = intent.getBooleanExtra(EXTRA_SLIDE, false)
+        setContent { DialerTheme { CallUI(slideRequested, onFinish = { finish() }) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        slideRequested = intent.getBooleanExtra(EXTRA_SLIDE, slideRequested)
+    }
+
+    // While this screen is in front, the floating call pill is hidden. Leave it and the pill appears.
+    override fun onStart() {
+        super.onStart()
+        CallManager.setScreenVisible(true)
+    }
+
+    override fun onStop() {
+        CallManager.setScreenVisible(false)
+        super.onStop()
+    }
+
+    companion object {
+        const val EXTRA_SLIDE = "slide"
     }
 }
 
 @Composable
-private fun CallUI(onFinish: () -> Unit) {
+private fun CallUI(slideRequested: Boolean, onFinish: () -> Unit) {
     val context = LocalContext.current
     val snapshot by CallManager.snapshot.collectAsState()
-    val audio by CallManager.audio.collectAsState()
+    val speakerOn by CallManager.speakerOn.collectAsState()
+    val muted by CallManager.muted.collectAsState()
 
     // Re-evaluated on every call change because the snapshot version changes.
     val call: Call? = snapshot.version.let { CallManager.primaryCall() }
@@ -93,6 +129,7 @@ private fun CallUI(onFinish: () -> Unit) {
 
     val number = call.details.handle?.schemeSpecificPart.orEmpty()
     val info = remember(number) { ContactLookup.infoFor(context, number) }
+    val photo = rememberPhoto(info.photoUri)
     val displayName = info.name
         ?: call.details.callerDisplayName?.takeIf { it.isNotBlank() }
         ?: number.ifBlank { "Unknown" }
@@ -106,6 +143,7 @@ private fun CallUI(onFinish: () -> Unit) {
             formatDuration(secs)
         }
         Call.STATE_HOLDING -> "On hold"
+        Call.STATE_SELECT_PHONE_ACCOUNT -> "Choose a SIM"
         Call.STATE_DISCONNECTED, Call.STATE_DISCONNECTING -> "Call ended"
         else -> "Dialing..."
     }
@@ -113,24 +151,44 @@ private fun CallUI(onFinish: () -> Unit) {
     var showKeypad by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF626872), Color(0xFF2A2440), Color(0xFF14102A))))
-    ) {
+    // Android asks the dialer to pick the SIM when the phone has two SIMs and no default for calls.
+    if (state == Call.STATE_SELECT_PHONE_ACCOUNT) {
+        val options = remember(call) {
+            @Suppress("DEPRECATION")
+            val handles = call.details.intentExtras
+                ?.getParcelableArrayList<PhoneAccountHandle>(Call.AVAILABLE_PHONE_ACCOUNTS)
+                ?: call.details.extras?.getParcelableArrayList<PhoneAccountHandle>(Call.AVAILABLE_PHONE_ACCOUNTS)
+                ?: arrayListOf()
+            handles.mapIndexed { i, h -> SimOption(h, simLabel(context, h, i)) }
+        }
+        SimChooserDialog(
+            options = options,
+            onPick = { call.phoneAccountSelected(it.handle, false) },
+            onDismiss = { call.disconnect() },
+        )
+    }
+
+    fun openContactCard() {
+        val id = info.contactId
+        if (id != null) openContact(context, id) else addContact(context, number)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        CallBackground(photo)
+
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(28.dp))
-            Text(statusText, color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp)
+            Text(statusText, color = Color.White.copy(alpha = 0.75f), fontSize = 18.sp)
             Spacer(Modifier.height(6.dp))
             Text(
                 displayName, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center, maxLines = 2,
             )
             if (displayName != number && number.isNotBlank()) {
-                Text(number, color = Color.White.copy(alpha = 0.7f), fontSize = 20.sp)
+                Text(number, color = Color.White.copy(alpha = 0.75f), fontSize = 20.sp)
             }
 
             Spacer(Modifier.weight(1f))
@@ -141,7 +199,8 @@ private fun CallUI(onFinish: () -> Unit) {
                     CallManager.sendDigit(call, digit)
                 }
             } else {
-                Avatar(displayName, info.photoUri, size = 280.dp)
+                // Tap the picture to open the contact (or to save an unknown number).
+                GlassAvatar(displayName, photo, onClick = { openContactCard() })
             }
 
             Spacer(Modifier.weight(1f))
@@ -152,7 +211,7 @@ private fun CallUI(onFinish: () -> Unit) {
                 }
                 val useSlider = when (AppSettings.slideMode) {
                     SlideMode.Always -> true
-                    SlideMode.OnlyLocked -> locked
+                    SlideMode.OnlyLocked -> slideRequested || locked
                     SlideMode.Never -> false
                 }
                 Column(
@@ -162,23 +221,21 @@ private fun CallUI(onFinish: () -> Unit) {
                     if (useSlider) {
                         SlideToAnswer(onAnswer = { CallManager.answer(call) })
                         Spacer(Modifier.height(28.dp))
-                        CallButton(Icons.Filled.CallEnd, "Decline", Color(0xFFD70015), Color.White) {
+                        CallButton(Icons.Filled.CallEnd, "Decline", container = Color(0xFFD0101B)) {
                             CallManager.decline(call)
                         }
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            CallButton(Icons.Filled.CallEnd, "Decline", Color(0xFFD70015), Color.White) {
+                            CallButton(Icons.Filled.CallEnd, "Decline", container = Color(0xFFD0101B)) {
                                 CallManager.decline(call)
                             }
-                            CallButton(Icons.Filled.Call, "Accept", Color(0xFF248A3D), Color.White) {
+                            CallButton(Icons.Filled.Call, "Accept", container = Color(0xFF248A3D)) {
                                 CallManager.answer(call)
                             }
                         }
                     }
                 }
             } else {
-                val speakerOn = audio?.route == CallAudioState.ROUTE_SPEAKER
-                val muted = audio?.isMuted == true
                 val canHold = call.details.can(Call.Details.CAPABILITY_HOLD)
 
                 Column(Modifier.padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -195,11 +252,12 @@ private fun CallUI(onFinish: () -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         CallButton(Icons.Filled.Add, "Add") {
+                            // The call keeps going in the background and the call pill shows at the top.
                             context.startActivity(
                                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
                         }
-                        CallButton(Icons.Filled.CallEnd, "End call", Color(0xFFB00010), Color.White) {
+                        CallButton(Icons.Filled.CallEnd, "End call", container = Color(0xFFD0101B)) {
                             CallManager.end(call)
                         }
                         CallButton(Icons.Filled.Dialpad, if (showKeypad) "Hide" else "Keypad", on = showKeypad) {
@@ -212,64 +270,138 @@ private fun CallUI(onFinish: () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Liquid glass pieces
+// ---------------------------------------------------------------------------------------------
+
+private val GlassRim = Brush.linearGradient(
+    listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.4f))
+)
+
+/**
+ * Soft, blurry colourful backdrop like the glass reference. With a contact photo, the photo is blurred and
+ * used as the backdrop instead.
+ */
+@Composable
+private fun CallBackground(photo: ImageBitmap?) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (photo != null) {
+            Image(
+                bitmap = photo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().blur(48.dp),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
+        } else {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF4E6E9E), Color(0xFFB39466), Color(0xFF55627F), Color(0xFF2A3420))
+                    )
+                )
+            )
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                fun glow(color: Color, cx: Float, cy: Float, radius: Float) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(color.copy(alpha = 0.6f), Color.Transparent),
+                            center = Offset(cx, cy),
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = Offset(cx, cy),
+                    )
+                }
+                glow(Color(0xFFFFC67D), w * 0.15f, h * 0.36f, w * 0.75f)
+                glow(Color(0xFF8DB4E8), w * 0.9f, h * 0.12f, w * 0.7f)
+                glow(Color(0xFFE8A06A), w * 0.7f, h * 0.5f, w * 0.6f)
+                glow(Color(0xFF6C8B3E), w * 0.2f, h * 0.92f, w * 0.7f)
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f)))
+        }
+    }
+}
+
+/** Big translucent circle with a bright rim. Shows the photo if there is one, otherwise the first letter. */
+@Composable
+private fun GlassAvatar(name: String, photo: ImageBitmap?, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(260.dp)
+            .clip(CircleShape)
+            .border(1.5.dp, GlassRim, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (photo != null) {
+            Image(
+                bitmap = photo,
+                contentDescription = "Contact",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.06f)))
+                )
+            )
+            Text(
+                name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 120.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
 @Composable
 private fun CallButton(
     icon: ImageVector,
     label: String,
     container: Color? = null,
-    content: Color = Color.White,
     on: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    // Toggled buttons turn white with a dark icon, like the iOS in-call screen.
-    val bg = container ?: if (on) Color.White else Color.White.copy(alpha = 0.18f)
-    val fg = if (container == null && on) Color(0xFF14102A) else content
+    // Glass circle by default. A toggled-on button turns bright white with a dark icon, like the iPhone.
+    val fillModifier = when {
+        container != null -> Modifier.background(container, CircleShape)
+        on -> Modifier.background(Color.White.copy(alpha = 0.92f), CircleShape)
+        else -> Modifier.background(
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))),
+            CircleShape,
+        )
+    }
+    val iconColor = if (container == null && on) Color(0xFF14102A) else Color.White
+    val dim = if (enabled) 1f else 0.45f
+
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
-                .size(88.dp)
+                .size(84.dp)
                 .clip(CircleShape)
-                .background(bg.copy(alpha = if (enabled) bg.alpha else bg.alpha * 0.5f))
+                .then(fillModifier)
+                .border(1.dp, GlassRim, CircleShape)
                 .clickable(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, label, tint = fg.copy(alpha = if (enabled) 1f else 0.5f), modifier = Modifier.size(36.dp))
+            Icon(icon, label, tint = iconColor.copy(alpha = dim), modifier = Modifier.size(34.dp))
         }
         Spacer(Modifier.height(8.dp))
-        Text(label, color = Color.White.copy(alpha = if (enabled) 1f else 0.5f), fontSize = 16.sp)
-    }
-}
-
-/** Dial pad shown during a call; every key is sent to the other side as a tone. */
-@Composable
-private fun InCallKeypad(typed: String, onDigit: (Char) -> Unit) {
-    val rows = listOf("123", "456", "789", "*0#")
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(typed.takeLast(14), color = Color.White, fontSize = 30.sp, modifier = Modifier.height(44.dp))
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                row.forEach { ch ->
-                    Box(
-                        Modifier
-                            .size(70.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .clickable { onDigit(ch) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(ch.toString(), color = Color.White, fontSize = 28.sp) }
-                }
-            }
-        }
+        Text(label, color = Color.White.copy(alpha = dim), fontSize = 16.sp)
     }
 }
 
 /** Drag the green knob to the right end to answer, like the iPhone lock-screen slider. */
 @Composable
 private fun SlideToAnswer(onAnswer: () -> Unit) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val knob = 64.dp
-    val trackHeight = 72.dp
     var trackWidthPx by remember { mutableStateOf(0f) }
     var offsetPx by remember { mutableStateOf(0f) }
     val knobPx = with(density) { knob.toPx() }
@@ -278,10 +410,11 @@ private fun SlideToAnswer(onAnswer: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(trackHeight)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.18f))
-            .androidx_onSizeChanged { trackWidthPx = it.width.toFloat() },
+            .height(72.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f))))
+            .border(1.dp, GlassRim, RoundedCornerShape(50))
+            .onSizeChanged { trackWidthPx = it.width.toFloat() },
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -293,7 +426,7 @@ private fun SlideToAnswer(onAnswer: () -> Unit) {
         Box(
             Modifier
                 .padding(start = 4.dp)
-                .offset { androidx.compose.ui.unit.IntOffset(offsetPx.toInt(), 0) }
+                .offset { IntOffset(offsetPx.toInt(), 0) }
                 .size(knob)
                 .clip(CircleShape)
                 .background(Color(0xFF30B94D))
@@ -315,5 +448,30 @@ private fun SlideToAnswer(onAnswer: () -> Unit) {
     }
 }
 
-private fun Modifier.androidx_onSizeChanged(onSize: (androidx.compose.ui.unit.IntSize) -> Unit): Modifier =
-    this.onSizeChanged(onSize)
+/** Dial pad shown during a call; every key is sent to the other side as a tone. */
+@Composable
+private fun InCallKeypad(typed: String, onDigit: (Char) -> Unit) {
+    val rows = listOf("123", "456", "789", "*0#")
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(typed.takeLast(14), color = Color.White, fontSize = 30.sp, modifier = Modifier.height(44.dp))
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                row.forEach { ch ->
+                    Box(
+                        Modifier
+                            .size(70.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))
+                                )
+                            )
+                            .border(1.dp, GlassRim, CircleShape)
+                            .clickable { onDigit(ch) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(ch.toString(), color = Color.White, fontSize = 28.sp) }
+                }
+            }
+        }
+    }
+}
