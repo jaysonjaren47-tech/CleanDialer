@@ -1,3 +1,4 @@
 <resources>
     <color name="ic_launcher_background">#34C759</color>
+    <color name="ic_launcher_messages_background">#1E8CFF</color>
 </resources>

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Phone</string>
+    <string name="messages_name">Messages</string>
 </resources>
