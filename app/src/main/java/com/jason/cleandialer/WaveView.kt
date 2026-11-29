@@ -22,6 +22,13 @@ class WaveView @JvmOverloads constructor(
     private var phase = 0f
     private var animator: ValueAnimator? = null
 
+    /** Number of bars. The small call pill uses fewer so they stay readable. */
+    var bars: Int = 17
+        set(value) {
+            field = value.coerceAtLeast(3)
+            invalidate()
+        }
+
     /** When false the bars sit flat (used while the call is only ringing out). */
     var animating: Boolean = true
         set(value) {
@@ -50,7 +57,6 @@ class WaveView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val bars = 17
         val gap = width / bars.toFloat()
         val barWidth = gap * 0.5f
         val mid = height / 2f

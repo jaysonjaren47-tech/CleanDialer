@@ -1,34 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Floating "call in progress" pill: compact bar (timer + waveform) that expands into call controls. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingTop="4dp">
 
     <LinearLayout
         android:id="@+id/ongoing_body"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_pill_ongoing"
         android:elevation="8dp"
-        android:minWidth="230dp"
         android:orientation="vertical"
-        android:paddingLeft="16dp"
-        android:paddingTop="9dp"
-        android:paddingRight="16dp"
-        android:paddingBottom="9dp">
+        android:paddingLeft="14dp"
+        android:paddingTop="7dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="7dp">
 
         <LinearLayout
             android:id="@+id/ongoing_compact"
             android:layout_width="match_parent"
             android:layout_height="24dp"
-            android:gravity="center_vertical"
+            android:gravity="center"
             android:orientation="horizontal">
 
             <ImageView
                 android:id="@+id/ongoing_icon"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_call_white" />
 
@@ -36,22 +35,17 @@
                 android:id="@+id/ongoing_timer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="8dp"
+                android:layout_marginLeft="6dp"
                 android:fontFamily="@font/inter_semibold"
                 android:text="0:00"
                 android:textColor="#34C759"
-                android:textSize="16sp" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:textSize="14sp" />
 
             <com.jason.cleandialer.WaveView
                 android:id="@+id/ongoing_wave"
-                android:layout_width="84dp"
-                android:layout_height="20dp"
-                android:layout_marginLeft="16dp" />
+                android:layout_width="30dp"
+                android:layout_height="16dp"
+                android:layout_marginLeft="10dp" />
         </LinearLayout>
 
         <LinearLayout
@@ -121,7 +115,7 @@
                     android:id="@+id/ob_speaker"
                     android:layout_width="54dp"
                     android:layout_height="54dp"
-                    android:background="@drawable/bg_circle_glass"
+                    android:background="@drawable/bg_toggle"
                     android:contentDescription="Speaker"
                     android:padding="15dp"
                     android:src="@drawable/ic_volume_up_white" />
@@ -147,7 +141,7 @@
                     android:id="@+id/ob_mute"
                     android:layout_width="54dp"
                     android:layout_height="54dp"
-                    android:background="@drawable/bg_circle_glass"
+                    android:background="@drawable/bg_toggle"
                     android:contentDescription="Mute"
                     android:padding="15dp"
                     android:src="@drawable/ic_mic_white" />

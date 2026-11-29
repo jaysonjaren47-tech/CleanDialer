@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="com.android.voicemail.permission.ADD_VOICEMAIL" />
+    <uses-permission android:name="com.android.voicemail.permission.READ_VOICEMAIL" />
+    <uses-permission android:name="com.android.voicemail.permission.WRITE_VOICEMAIL" />
+
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
@@ -25,9 +29,14 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="com.android.voicemail.permission.ADD_VOICEMAIL" />
-    <uses-permission android:name="com.android.voicemail.permission.READ_VOICEMAIL" />
-    <uses-permission android:name="com.android.voicemail.permission.WRITE_VOICEMAIL" />
+
+    <queries>
+        <package android:name="com.android.phone" />
+        <package android:name="com.android.mms.service" />
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -90,13 +99,14 @@
             android:name=".CallActionReceiver"
             android:exported="false" />
 
-        <!-- ===================== Messages (SMS) ===================== -->
+        <!-- ===================== Messages (SMS and MMS) ===================== -->
 
         <!-- Messages UI. The SENDTO filter is what lets Android offer this app as the default SMS app. -->
         <activity
             android:name=".MessagesActivity"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_messages"
+            android:roundIcon="@mipmap/ic_launcher_messages"
             android:label="@string/messages_name"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
@@ -159,6 +169,18 @@
         </service>
 
         <receiver android:name=".SmsStatusReceiver" android:exported="false" />
+        <receiver android:name=".MmsStatusReceiver" android:exported="false" />
+
+        <!-- Lets the phone's messaging service read and write picture-message files in our cache -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.mmsfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mms_file_paths" />
+        </provider>
         <receiver android:name=".MessageActionReceiver" android:exported="false" />
         <receiver android:name=".ScheduledSendReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">

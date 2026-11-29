@@ -90,7 +90,7 @@ object MessageNotifications {
         val info = ContactLookup.infoFor(context, address)
         val name = info.name ?: address
         val latest = unread.last()
-        val promo = isPromoChat(address, unread.map { it.body }, info.name != null)
+        val promo = isPromoChat(address, unread.map { it.preview }, info.name != null)
         val code = extractOtp(latest.body)
         val id = notifId(address)
 
@@ -99,7 +99,7 @@ object MessageNotifications {
         val me = Person.Builder().setName("Me").build()
         val sender = Person.Builder().setName(name).build()
         val style = NotificationCompat.MessagingStyle(me)
-        for (m in unread) style.addMessage(m.body, m.date, sender)
+        for (m in unread) style.addMessage(m.preview, m.date, sender)
 
         val openIntent = Intent(context, MessagesActivity::class.java)
         openIntent.putExtra(MsgExtra.ADDRESS, address)
@@ -131,7 +131,7 @@ object MessageNotifications {
             .setSmallIcon(R.drawable.ic_notif_message)
             .setStyle(style)
             .setContentTitle(name)
-            .setContentText(latest.body)
+            .setContentText(latest.preview)
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -160,25 +160,6 @@ object MessageNotifications {
             NotificationManagerCompat.from(context).notify(id, builder.build())
         } catch (e: SecurityException) {
             // Notification permission not granted yet.
-        }
-    }
-
-    /** A notification for a picture message this version cannot open yet. */
-    fun notifyPictureMessage(context: Context) {
-        createChannels(context)
-        val openIntent = Intent(context, MessagesActivity::class.java)
-        val pi = PendingIntent.getActivity(context, 6999, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(R.drawable.ic_notif_message)
-            .setContentTitle("Picture message received")
-            .setContentText("This version of Messages cannot open picture messages (MMS) yet.")
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        try {
-            NotificationManagerCompat.from(context).notify(6999, n)
-        } catch (e: SecurityException) {
-            // ignore
         }
     }
 }

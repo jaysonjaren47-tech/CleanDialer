@@ -31,6 +31,7 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
     private var shownCall: Call? = null
     private val jobs = mutableListOf<Job>()
     private var expanded = false
+    private var windowParams: WindowManager.LayoutParams? = null
 
     val isShowing get() = view != null
 
@@ -65,22 +66,38 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
             .setImageBitmap(circleAvatarBitmap(context, name, photoUri, (48 * density).toInt()))
 
         // Tap the top row to expand or shrink.
+        // The window has an exact width (small when folded, wider when open) so no phone can stretch it
+        // across the whole screen.
+        val compactWidth = (158 * density).toInt()
+        val expandedWidth = minOf((320 * density).toInt(), context.resources.displayMetrics.widthPixels - (24 * density).toInt())
+        wave.bars = 9
         val toggle = View.OnClickListener {
             expanded = !expanded
             TransitionManager.beginDelayedTransition(body)
             expandedGroup.visibility = if (expanded) View.VISIBLE else View.GONE
-            body.minimumWidth = ((if (expanded) 330 else 230) * density).toInt()
+            val p = windowParams
+            val v = view
+            if (p != null && v != null) {
+                p.width = if (expanded) expandedWidth else compactWidth
+                try { windowManager.updateViewLayout(v, p) } catch (e: Exception) { /* window gone */ }
+            }
         }
         compact.setOnClickListener(toggle)
         root.findViewById<View>(R.id.ongoing_header).setOnClickListener { onOpenCallScreen() }
 
-        speaker.setOnClickListener { CallManager.toggleSpeaker() }
-        mute.setOnClickListener { CallManager.toggleMute() }
+        speaker.setOnClickListener {
+            CallManager.toggleSpeaker()
+            styleToggle(speaker, CallManager.speakerOn.value)
+        }
+        mute.setOnClickListener {
+            CallManager.toggleMute()
+            styleToggle(mute, CallManager.muted.value)
+        }
         root.findViewById<View>(R.id.ob_open).setOnClickListener { onOpenCallScreen() }
         root.findViewById<View>(R.id.ob_end).setOnClickListener { CallManager.end(call) }
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            compactWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -91,6 +108,7 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = maxOf(0, statusHeight / 2 - (12 * density).toInt())
         }
+        windowParams = params
 
         try {
             windowManager.addView(root, params)
@@ -133,17 +151,19 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
             }
         }
         jobs += scope.launch {
-            CallManager.speakerOn.collect { on -> styleToggle(speaker, on, R.drawable.ic_volume_up_white, R.drawable.ic_volume_up_white) }
+            CallManager.speakerOn.collect { on -> styleToggle(speaker, on) }
         }
         jobs += scope.launch {
-            CallManager.muted.collect { on -> styleToggle(mute, on, R.drawable.ic_mic_off_white, R.drawable.ic_mic_white) }
+            CallManager.muted.collect { on ->
+                mute.setImageResource(if (on) R.drawable.ic_mic_off_white else R.drawable.ic_mic_white)
+                styleToggle(mute, on)
+            }
         }
     }
 
     /** White circle with a dark icon when switched on, glass circle with a white icon when off. */
-    private fun styleToggle(button: ImageView, on: Boolean, onIcon: Int, offIcon: Int) {
-        button.setBackgroundResource(if (on) R.drawable.bg_circle_white else R.drawable.bg_circle_glass)
-        button.setImageResource(if (on) onIcon else offIcon)
+    private fun styleToggle(button: ImageView, on: Boolean) {
+        button.isSelected = on
         if (on) button.setColorFilter(0xFF111111.toInt(), PorterDuff.Mode.SRC_IN) else button.clearColorFilter()
     }
 
@@ -151,6 +171,7 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
         jobs.forEach { it.cancel() }
         jobs.clear()
         shownCall = null
+        windowParams = null
         val v = view ?: return
         view = null
         try {

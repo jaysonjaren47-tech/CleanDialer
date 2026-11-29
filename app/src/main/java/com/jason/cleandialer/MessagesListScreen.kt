@@ -126,7 +126,7 @@ fun MessagesListScreen(
     val listRows = if (editing || showPromo) tabRows else tabRows.filter { !pinnedKeys.contains(it.key) }
     val matches = if (searching) {
         rows.filter {
-            it.name.contains(q, true) || it.conv.address.contains(q, true) || it.conv.last.body.contains(q, true)
+            it.name.contains(q, true) || it.conv.address.contains(q, true) || it.conv.last.preview.contains(q, true)
         }
     } else emptyList()
 
@@ -499,7 +499,7 @@ private fun ConversationContent(
     onLongClick: () -> Unit,
 ) {
     val last = row.conv.last
-    val snippet = (if (last.failed) "Not Delivered: " else "") + last.body.replace('\n', ' ')
+    val snippet = (if (last.failed) "Not Delivered: " else "") + last.preview.replace('\n', ' ')
     Column(Modifier.fillMaxWidth().background(colors.background)) {
         Row(
             Modifier

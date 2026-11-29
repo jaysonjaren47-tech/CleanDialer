@@ -25,6 +25,21 @@ object SmsStatus {
     const val FAILED = 64
 }
 
+/** One piece of a picture message: a picture, a file, or the text. */
+data class MmsPart(val id: Long, val contentType: String, val name: String?, val text: String?) {
+    val isText get() = contentType.startsWith("text/plain", ignoreCase = true)
+    val isSmil get() = contentType.startsWith("application/smil", ignoreCase = true)
+    val isImage get() = contentType.startsWith("image/", ignoreCase = true)
+    val isGif get() = contentType.equals("image/gif", ignoreCase = true)
+    val isVideo get() = contentType.startsWith("video/", ignoreCase = true)
+    val isAudio get() = contentType.startsWith("audio/", ignoreCase = true)
+    val uri: Uri get() = Uri.parse("content://mms/part/$id")
+}
+
+/**
+ * A text or a picture message. For picture messages [mms] is true, [body] holds only the typed text and
+ * [parts] the pictures and files. [downloadPending] marks a picture message that is waiting on the network.
+ */
 data class Sms(
     val id: Long,
     val threadId: Long,
@@ -35,7 +50,32 @@ data class Sms(
     val read: Boolean,
     val status: Int,
     val subId: Int,
+    val mms: Boolean = false,
+    val parts: List<MmsPart> = emptyList(),
+    val downloadPending: Boolean = false,
+    val size: Long = 0L,
 ) {
+    /** Text and picture messages share numbers, so keys in lists must include the kind. */
+    val uid: String get() = (if (mms) "m" else "s") + id
+
+    val media: List<MmsPart> get() = parts.filter { !it.isText && !it.isSmil }
+
+    /** A one-line description used in the chat list and notifications. */
+    val preview: String
+        get() {
+            if (body.isNotBlank()) return body
+            if (!mms) return body
+            if (downloadPending) return "Picture message"
+            val first = media.firstOrNull() ?: return "Picture message"
+            return when {
+                first.isGif -> "GIF"
+                first.isImage -> if (media.size > 1) "${media.size} photos" else "Photo"
+                first.isVideo -> "Video"
+                first.isAudio -> "Audio"
+                else -> first.name ?: "Attachment"
+            }
+        }
+
     val incoming get() = type == SmsType.INBOX
     val failed get() = type == SmsType.FAILED
     val pending get() = type == SmsType.OUTBOX || type == SmsType.QUEUED
@@ -93,44 +133,52 @@ object SmsRepo {
         subId = if (withSub) c.getInt(8) else -1,
     )
 
-    /** Every chat, newest first. */
+    /** Every chat, newest first. Text and picture messages are mixed by date. */
     fun loadConversations(context: Context): List<Conversation> {
         if (!context.has(Manifest.permission.READ_SMS)) return emptyList()
-        return queryRows(context, "type != 3", null, "date DESC") { c, withSub ->
-            val order = ArrayList<Long>()
-            val lasts = HashMap<Long, Sms>()
-            val unread = HashMap<Long, Int>()
-            val counts = HashMap<Long, Int>()
-            val recents = HashMap<Long, MutableList<String>>()
-            while (c.moveToNext()) {
-                val m = row(c, withSub)
-                val t = m.threadId
-                if (!lasts.containsKey(t)) {
-                    lasts[t] = m
-                    order.add(t)
-                }
-                counts[t] = (counts[t] ?: 0) + 1
-                if (m.incoming) {
-                    if (!m.read) unread[t] = (unread[t] ?: 0) + 1
-                    val r = recents.getOrPut(t) { mutableListOf() }
-                    if (r.size < 5) r.add(m.body)
-                }
+        val order = ArrayList<Long>()
+        val lasts = HashMap<Long, Sms>()
+        val unread = HashMap<Long, Int>()
+        val counts = HashMap<Long, Int>()
+        val recents = HashMap<Long, MutableList<String>>()
+
+        fun consider(m: Sms) {
+            val t = m.threadId
+            val current = lasts[t]
+            if (current == null) order.add(t)
+            if (current == null || m.date > current.date) lasts[t] = m
+            counts[t] = (counts[t] ?: 0) + 1
+            if (m.incoming) {
+                if (!m.read) unread[t] = (unread[t] ?: 0) + 1
+                val r = recents.getOrPut(t) { mutableListOf() }
+                if (r.size < 5 && !m.mms) r.add(m.body)
             }
-            order.map { t ->
-                val l = lasts.getValue(t)
-                Conversation(t, l.address, l, unread[t] ?: 0, counts[t] ?: 0, recents[t] ?: emptyList())
-            }
-        } ?: emptyList()
+        }
+
+        queryRows(context, "type != 3", null, "date DESC") { c, withSub ->
+            while (c.moveToNext()) consider(row(c, withSub))
+        }
+        for (m in MmsRepo.loadAll(context)) consider(m)
+
+        val result = order.map { t ->
+            var l = lasts.getValue(t)
+            if (l.mms) l = MmsRepo.fill(context, l)
+            Conversation(t, l.address, l, unread[t] ?: 0, counts[t] ?: 0, recents[t] ?: emptyList())
+        }
+        return result.sortedByDescending { it.last.date }
     }
 
-    /** All texts of one chat, oldest first. */
+    /** All messages of one chat, oldest first. */
     fun loadThread(context: Context, threadId: Long): List<Sms> {
         if (!context.has(Manifest.permission.READ_SMS)) return emptyList()
-        return queryRows(context, "thread_id = ? AND type != 3", arrayOf(threadId.toString()), "date ASC, _id ASC") { c, withSub ->
+        val texts = queryRows(context, "thread_id = ? AND type != 3", arrayOf(threadId.toString()), "date ASC, _id ASC") { c, withSub ->
             val list = ArrayList<Sms>()
             while (c.moveToNext()) list.add(row(c, withSub))
             list
         } ?: emptyList()
+        val pictures = MmsRepo.loadThread(context, threadId, texts.firstOrNull { it.address.isNotBlank() }?.address.orEmpty())
+        if (pictures.isEmpty()) return texts
+        return (texts + pictures).sortedWith(compareBy<Sms> { it.date }.thenBy { it.id })
     }
 
     /** Texts containing [query], newest first. */
@@ -143,15 +191,16 @@ object SmsRepo {
         } ?: emptyList()
     }
 
-    /** Unread received texts of a chat, oldest first (used for notifications). */
+    /** Unread received messages of a chat, oldest first (used for notifications). */
     fun unreadOf(context: Context, threadId: Long, limit: Int = 6): List<Sms> {
         if (!context.has(Manifest.permission.READ_SMS)) return emptyList()
-        val all = queryRows(context, "thread_id = ? AND type = 1 AND read = 0", arrayOf(threadId.toString()), "date DESC") { c, withSub ->
+        val texts = queryRows(context, "thread_id = ? AND type = 1 AND read = 0", arrayOf(threadId.toString()), "date DESC") { c, withSub ->
             val list = ArrayList<Sms>()
             while (c.moveToNext() && list.size < limit) list.add(row(c, withSub))
             list
         } ?: emptyList()
-        return all.reversed()
+        val pictures = MmsRepo.unreadOf(context, threadId, limit)
+        return (texts + pictures).sortedByDescending { it.date }.take(limit).reversed()
     }
 
     /** The chat id for a number or sender name. Creates it if the phone has no such chat yet. */
@@ -228,6 +277,7 @@ object SmsRepo {
         } catch (e: Exception) {
             // Not the default SMS app (yet): nothing to update.
         }
+        MmsRepo.markThreadRead(context, threadId)
     }
 
     fun markThreadUnread(context: Context, threadId: Long) {
@@ -241,6 +291,9 @@ object SmsRepo {
             // ignore
         }
     }
+
+    /** Deletes a text or a picture message. */
+    fun delete(context: Context, m: Sms): Boolean = if (m.mms) MmsRepo.delete(context, m.id) else deleteMessage(context, m.id)
 
     fun deleteMessage(context: Context, id: Long): Boolean = try {
         context.contentResolver.delete(Uri.withAppendedPath(SMS_URI, id.toString()), null, null) > 0

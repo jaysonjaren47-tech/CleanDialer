@@ -20,6 +20,7 @@ import android.telephony.SubscriptionManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -53,6 +55,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Gif
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.LocationOn
@@ -68,7 +75,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,12 +109,12 @@ private sealed interface ChatRow {
     val key: String
 }
 
-private class StampRow(val time: Long, before: Long) : ChatRow {
+private class StampRow(val time: Long, before: String) : ChatRow {
     override val key: String = "s_$before"
 }
 
 private class BubbleRow(val sms: Sms, val first: Boolean, val last: Boolean) : ChatRow {
-    override val key: String = "m_${sms.id}"
+    override val key: String = "m_${sms.uid}"
 }
 
 private const val HOUR_MS = 3_600_000L
@@ -117,7 +126,7 @@ private fun buildChatRows(list: List<Sms>): List<ChatRow> {
         val prev = list.getOrNull(i - 1)
         val next = list.getOrNull(i + 1)
         val newStamp = prev == null || m.date - prev.date > HOUR_MS || !sameDay(prev.date, m.date)
-        if (newStamp) out.add(StampRow(m.date, m.id))
+        if (newStamp) out.add(StampRow(m.date, m.uid))
         val first = prev == null || newStamp || prev.incoming != m.incoming
         val last = next == null || next.incoming != m.incoming || next.date - m.date > HOUR_MS || !sameDay(next.date, m.date)
         out.add(BubbleRow(m, first, last))
@@ -235,6 +244,10 @@ fun ChatScreen(
     var showAttach by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Sms?>(null) }
     var confirmDelete by remember { mutableStateOf<Sms?>(null) }
+    val attachments = remember { mutableStateListOf<Attachment>() }
+    var showStickers by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<MmsPart?>(null) }
+    var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val sims = remember { loadSims(context) }
     var sub by remember(address) {
@@ -244,6 +257,8 @@ fun ChatScreen(
 
     BackHandler(onBack = onBack)
     BackHandler(enabled = showAttach) { showAttach = false }
+    BackHandler(enabled = showStickers) { showStickers = false }
+    BackHandler(enabled = viewing != null) { viewing = null }
 
     // Remember that this chat is on screen so new texts in it do not make a notification.
     DisposableEffect(key) {
@@ -259,6 +274,8 @@ fun ChatScreen(
             }
         }
         context.contentResolver.registerContentObserver(SmsRepo.SMS_URI, true, observer)
+        context.contentResolver.registerContentObserver(MmsRepo.MMS_URI, true, observer)
+        context.contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
         onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
 
@@ -288,7 +305,7 @@ fun ChatScreen(
 
     val rows = remember(messages) { buildChatRows(messages) }
     val display = remember(rows) { rows.asReversed() }
-    val lastOutgoingId = remember(messages) { messages.lastOrNull { !it.incoming }?.id }
+    val lastOutgoingId = remember(messages) { messages.lastOrNull { !it.incoming }?.uid }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(0)
@@ -300,15 +317,70 @@ fun ChatScreen(
 
     fun send() {
         val text = draft.trim()
-        if (text.isEmpty()) return
+        val picked = attachments.toList()
+        if (text.isEmpty() && picked.isEmpty()) return
         draft = ""
+        attachments.clear()
         val useSub = if (sims.size > 1) (currentSim?.subId ?: -1) else -1
         if (useSub >= 0) MessagePrefs.setSim(key, useSub)
         scope.launch(Dispatchers.IO) {
-            val ok = SmsSender.send(context, address, text, useSub)
-            if (!ok) withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Could not send this message", Toast.LENGTH_SHORT).show()
+            if (picked.isNotEmpty()) {
+                val problem = MmsSender.send(context, address, text, picked, useSub)
+                if (problem != null) withContext(Dispatchers.Main) {
+                    Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+                }
+            } else {
+                val ok = SmsSender.send(context, address, text, useSub)
+                if (!ok) withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Could not send this message", Toast.LENGTH_SHORT).show()
+                }
             }
+        }
+    }
+
+    /** Adds picked photos, GIFs or files to the message being written. */
+    fun addPicked(uris: List<Uri>, sticker: Boolean = false) {
+        for (uri in uris) {
+            if (attachments.size >= 6) {
+                Toast.makeText(context, "You can send up to 6 items in one message", Toast.LENGTH_SHORT).show()
+                break
+            }
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            val (name, _) = MmsMedia.describe(context, uri)
+            attachments.add(Attachment(uri, mime, name, sticker))
+        }
+    }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
+        addPicked(uris)
+    }
+    val gifPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        addPicked(uris)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        addPicked(uris)
+    }
+    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        addPicked(uris, sticker = true)
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val path = cameraPath
+        cameraPath = null
+        if (taken && path != null) {
+            val file = java.io.File(path)
+            if (file.exists() && file.length() > 0) {
+                addPicked(listOf(MmsFiles.uriFor(context, file)))
+            }
+        }
+    }
+
+    fun openCamera() {
+        try {
+            val file = java.io.File(MmsFiles.dir(context, "camera"), "photo_${System.currentTimeMillis()}.jpg")
+            cameraPath = file.path
+            camera.launch(MmsFiles.uriFor(context, file))
+        } catch (e: Exception) {
+            Toast.makeText(context, "Could not open the camera", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -349,6 +421,10 @@ fun ChatScreen(
     }
 
     fun scheduleSend() {
+        if (attachments.isNotEmpty()) {
+            Toast.makeText(context, "Scheduled sending works for text only. Remove the attachments first.", Toast.LENGTH_LONG).show()
+            return
+        }
         val text = draft.trim()
         if (text.isEmpty()) {
             Toast.makeText(context, "Type your message first, then choose Schedule send", Toast.LENGTH_SHORT).show()
@@ -421,10 +497,28 @@ fun ChatScreen(
                         )
                         is BubbleRow -> Bubble(
                             row = row,
-                            isLastOutgoing = row.sms.id == lastOutgoingId,
+                            isLastOutgoing = row.sms.uid == lastOutgoingId,
                             onLongPress = { menuFor = row.sms },
                             onCopyCode = { code -> copyToClipboard(context, code, "Code copied") },
-                            onRetry = { scope.launch(Dispatchers.IO) { SmsSender.retry(context, row.sms) } },
+                            onRetry = {
+                                scope.launch(Dispatchers.IO) {
+                                    if (row.sms.mms) {
+                                        val problem = MmsSender.resend(context, row.sms.id)
+                                        if (problem != null) withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+                                        }
+                                    } else {
+                                        SmsSender.retry(context, row.sms)
+                                    }
+                                }
+                            },
+                            onDownload = { scope.launch(Dispatchers.IO) { MmsDownloader.retry(context, row.sms.id) } },
+                            onOpenMedia = { part ->
+                                if (part.isImage) viewing = part
+                                else if (!MmsFiles.open(context, part)) {
+                                    Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             onOpenLink = { link ->
                                 try {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openableLink(link))))
@@ -498,6 +592,10 @@ fun ChatScreen(
                     )
                 }
 
+                if (attachments.isNotEmpty()) {
+                    AttachmentStrip(attachments.toList()) { attachments.remove(it) }
+                }
+
                 Row(verticalAlignment = Alignment.Bottom) {
                     Box(
                         Modifier
@@ -517,7 +615,7 @@ fun ChatScreen(
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         Box(Modifier.weight(1f).padding(vertical = 5.dp)) {
-                            if (draft.isEmpty()) Text("Text Message", color = colors.secondary, fontSize = 17.sp)
+                            if (draft.isEmpty()) Text(if (attachments.isEmpty()) "Text Message" else "Add a caption", color = colors.secondary, fontSize = 17.sp)
                             BasicTextField(
                                 value = draft,
                                 onValueChange = { draft = it },
@@ -528,7 +626,7 @@ fun ChatScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        if (draft.isNotBlank()) {
+                        if (draft.isNotBlank() || attachments.isNotEmpty()) {
                             Box(
                                 Modifier
                                     .size(32.dp)
@@ -564,6 +662,41 @@ fun ChatScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    AttachItem(Icons.Filled.Image, "Gallery") {
+                        showAttach = false
+                        try {
+                            galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "No gallery app found", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    AttachItem(Icons.Filled.PhotoCamera, "Camera") {
+                        showAttach = false
+                        openCamera()
+                    }
+                    AttachItem(Icons.Filled.Gif, "GIFs") {
+                        showAttach = false
+                        try {
+                            gifPicker.launch(arrayOf("image/gif"))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "No file picker found", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    AttachItem(Icons.Filled.EmojiEmotions, "Stickers") {
+                        showAttach = false
+                        showStickers = true
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    AttachItem(Icons.Filled.AttachFile, "Files") {
+                        showAttach = false
+                        try {
+                            filePicker.launch(arrayOf("*/*"))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "No file picker found", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     AttachItem(Icons.Filled.LocationOn, "Location") {
                         showAttach = false
                         if (context.has(Manifest.permission.ACCESS_FINE_LOCATION) || context.has(Manifest.permission.ACCESS_COARSE_LOCATION)) {
@@ -588,21 +721,45 @@ fun ChatScreen(
                     }
                 }
                 Text(
-                    "Pictures, camera, GIFs and files need picture messaging (MMS), which is coming in the next update.",
+                    "Pictures, GIFs, stickers and files are sent as a picture message (MMS). Your SIM needs Mobile data on and picture-message settings from the carrier.",
                     color = colors.secondary,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 18.dp, start = 8.dp, end = 8.dp),
+                    modifier = Modifier.padding(top = 14.dp, start = 8.dp, end = 8.dp),
                 )
             }
         }
+        if (showStickers) {
+            StickerSheet(
+                onPick = { emoji ->
+                    showStickers = false
+                    val uri = MmsMedia.renderSticker(context, emoji)
+                    if (uri != null) attachments.add(Attachment(uri, "image/png", "sticker.png", sticker = true))
+                    else Toast.makeText(context, "Could not make this sticker", Toast.LENGTH_SHORT).show()
+                },
+                onFromPhone = {
+                    showStickers = false
+                    try {
+                        stickerPicker.launch(arrayOf("image/png", "image/webp", "image/jpeg"))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "No file picker found", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onClose = { showStickers = false },
+            )
+        }
+
+        val shownPart = viewing
+        if (shownPart != null) ImageViewer(shownPart) { viewing = null }
     }
 
     // ---- Long-press menu of a message ------------------------------------------------------
     val target = menuFor
     if (target != null) {
         val actions = mutableListOf<SheetAction>()
-        actions += SheetAction("Copy") { copyToClipboard(context, target.body, "Copied") }
+        if (target.body.isNotBlank()) actions += SheetAction("Copy") { copyToClipboard(context, target.body, "Copied") }
+        val picture = target.media.firstOrNull { it.isImage }
+        if (picture != null) actions += SheetAction("Save picture") { saveToGallery(context, picture) }
         val code = if (target.incoming) extractOtp(target.body) else null
         if (code != null) actions += SheetAction("Copy code $code") { copyToClipboard(context, code, "Code copied") }
         val link = findLinks(target.body).firstOrNull()
@@ -613,7 +770,7 @@ fun ChatScreen(
                 Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show()
             }
         }
-        actions += SheetAction("Forward") { onForward(target.body) }
+        if (target.body.isNotBlank()) actions += SheetAction("Forward") { onForward(target.body) }
         actions += SheetAction("Delete", destructive = true) { confirmDelete = target }
         ActionDialog(formatChatStamp(target.date), actions) { menuFor = null }
     }
@@ -624,7 +781,7 @@ fun ChatScreen(
             title = "Delete message?",
             message = "This message will be deleted from this phone.",
             confirmLabel = "Delete",
-            onConfirm = { scope.launch(Dispatchers.IO) { SmsRepo.deleteMessage(context, toDelete.id) } },
+            onConfirm = { scope.launch(Dispatchers.IO) { SmsRepo.delete(context, toDelete) } },
             onDismiss = { confirmDelete = null },
         )
     }
@@ -636,14 +793,14 @@ private fun AttachItem(icon: ImageVector, label: String, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(68.dp).clip(CircleShape).background(colors.key),
+            Modifier.size(60.dp).clip(CircleShape).background(colors.key),
             contentAlignment = Alignment.Center,
-        ) { Icon(icon, label, tint = colors.text, modifier = Modifier.size(28.dp)) }
-        Text(label, color = colors.text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        ) { Icon(icon, label, tint = colors.text, modifier = Modifier.size(26.dp)) }
+        Text(label, color = colors.text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -656,6 +813,8 @@ private fun Bubble(
     onCopyCode: (String) -> Unit,
     onRetry: () -> Unit,
     onOpenLink: (String) -> Unit,
+    onDownload: () -> Unit,
+    onOpenMedia: (MmsPart) -> Unit,
 ) {
     val m = row.sms
     val mine = !m.incoming
@@ -670,6 +829,8 @@ private fun Bubble(
     )
     val code = remember(m.body, mine) { if (mine) null else extractOtp(m.body) }
     val links = remember(m.body) { findLinks(m.body) }
+    val note = if (m.mms) MmsNotes.notes[m.id] else null
+    val showText = !m.mms || m.body.isNotBlank()
 
     Column(
         Modifier
@@ -677,23 +838,48 @@ private fun Bubble(
             .padding(start = 12.dp, end = 12.dp, top = if (row.first) 6.dp else 2.dp),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        Box(
-            Modifier
-                .widthIn(max = maxWidth)
-                .alpha(if (m.pending) 0.6f else 1f)
-                .clip(shape)
-                .background(bubbleColor)
-                .combinedClickable(
-                    onClick = { links.firstOrNull()?.let(onOpenLink) },
-                    onLongClick = onLongPress,
+        if (m.mms) {
+            if (m.downloadPending) {
+                DownloadTile(m.size, note, onDownload, Modifier.alpha(1f))
+            } else {
+                for (part in m.media) {
+                    val tileModifier = Modifier.padding(bottom = 3.dp).alpha(if (m.pending) 0.6f else 1f)
+                    if (part.isImage) {
+                        Box(
+                            tileModifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .combinedClickable(onClick = { onOpenMedia(part) }, onLongClick = onLongPress),
+                        ) {
+                            PartImage(part, width = 230.dp)
+                        }
+                    } else {
+                        Box(Modifier.combinedClickable(onClick = { onOpenMedia(part) }, onLongClick = onLongPress)) {
+                            FileTile(part, mine, onClick = { onOpenMedia(part) }, modifier = tileModifier)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showText) {
+            Box(
+                Modifier
+                    .widthIn(max = maxWidth)
+                    .alpha(if (m.pending) 0.6f else 1f)
+                    .clip(shape)
+                    .background(bubbleColor)
+                    .combinedClickable(
+                        onClick = { links.firstOrNull()?.let(onOpenLink) },
+                        onLongClick = onLongPress,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    styledBody(m.body, if (mine) Color.White else colors.accent),
+                    color = textColor,
+                    fontSize = 17.sp,
                 )
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-            Text(
-                styledBody(m.body, if (mine) Color.White else colors.accent),
-                color = textColor,
-                fontSize = 17.sp,
-            )
+            }
         }
 
         if (code != null) {
@@ -728,6 +914,15 @@ private fun Bubble(
                     .padding(top = 3.dp, end = 4.dp)
                     .clickable(enabled = m.failed, onClick = onRetry),
             )
+            if (m.failed && note != null && note != MmsNotes.DOWNLOADING) {
+                Text(
+                    note,
+                    color = colors.secondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp).widthIn(max = maxWidth),
+                )
+            }
         }
     }
 }

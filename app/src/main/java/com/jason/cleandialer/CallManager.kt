@@ -1,6 +1,8 @@
 package com.jason.cleandialer
 
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.OutcomeReceiver
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -133,10 +135,26 @@ object CallManager {
         svc.setMuted(wantMuted)
     }
 
+    /** What the system says right now, falling back to the last known value. */
+    @Suppress("DEPRECATION")
+    private fun speakerNow(svc: InCallService): Boolean {
+        val state = try { svc.callAudioState } catch (e: Exception) { null }
+        return if (state != null) state.route == CallAudioState.ROUTE_SPEAKER else _speakerOn.value
+    }
+
+    /** Re-reads the real audio route a moment after a change, so a button can never stay out of step. */
+    private fun resyncSoon(svc: InCallService) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (service === svc) _speakerOn.value = speakerNow(svc)
+        }, 700)
+    }
+
     fun toggleSpeaker() {
         val svc = service ?: return
-        val wantSpeaker = !_speakerOn.value
+        // Decide from the real route (not from a remembered flag) so every button, here or in the pill, agrees.
+        val wantSpeaker = !speakerNow(svc)
         _speakerOn.value = wantSpeaker
+        resyncSoon(svc)
 
         if (Build.VERSION.SDK_INT >= 34 && endpoints.isNotEmpty()) {
             val target = if (wantSpeaker) {

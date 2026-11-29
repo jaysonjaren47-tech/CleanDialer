@@ -23,7 +23,7 @@ object SmsSender {
         -1
     }
 
-    private fun smsManagerFor(context: Context, subId: Int): SmsManager {
+    fun smsManagerFor(context: Context, subId: Int): SmsManager {
         val id = if (subId >= 0) subId else defaultSubId()
         return if (Build.VERSION.SDK_INT >= 31) {
             val base = context.getSystemService(SmsManager::class.java)

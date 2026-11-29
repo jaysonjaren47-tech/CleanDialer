@@ -49,13 +49,24 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 }
 
 /**
- * Picture messages (MMS). Android requires the default SMS app to have this receiver. This version
- * cannot download pictures yet, so it only lets the person know that one arrived.
+ * Picture messages (MMS). The phone tells us a picture message is waiting at the carrier; we save a
+ * "waiting" notice and download it through the phone's messaging service.
  */
 class MmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        MessagePrefs.init(context)
-        MessageNotifications.notifyPictureMessage(context)
+        val data = intent.getByteArrayExtra("data") ?: return
+        val subId = intent.getIntExtra("subscription", intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
+        val app = context.applicationContext
+        val pending = goAsync()
+        Thread {
+            try {
+                IncomingMms.handle(app, data, subId)
+            } catch (e: Exception) {
+                // never crash the receiver
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 }
 
