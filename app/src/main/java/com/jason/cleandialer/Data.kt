@@ -25,6 +25,8 @@ data class CallEntry(
     val durationSec: Long,
     val count: Int,
     val ids: List<Long> = emptyList(),
+    /** Id of the phone account (SIM) that made or received the call, as stored in the call log. */
+    val simAccountId: String? = null,
 ) {
     val isMissed get() = type == CallLog.Calls.MISSED_TYPE || type == CallLog.Calls.REJECTED_TYPE
     val isOutgoing get() = type == CallLog.Calls.OUTGOING_TYPE
@@ -126,6 +128,7 @@ object CallLogRepo {
             CallLog.Calls.DATE,
             CallLog.Calls.DURATION,
             CallLog.Calls._ID,
+            CallLog.Calls.PHONE_ACCOUNT_ID,
         )
         val raw = mutableListOf<CallEntry>()
         try {
@@ -141,6 +144,7 @@ object CallLogRepo {
                         durationSec = c.getLong(4),
                         count = 1,
                         ids = listOf(c.getLong(5)),
+                        simAccountId = c.getString(6)?.takeIf { it.isNotBlank() },
                     )
                 }
             }

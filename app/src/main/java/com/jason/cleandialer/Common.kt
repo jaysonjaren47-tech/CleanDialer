@@ -196,6 +196,38 @@ fun simLabel(context: Context, handle: PhoneAccountHandle, index: Int): String {
     return if (name.isNullOrBlank()) slotText else "$slotText · $name"
 }
 
+/**
+ * Maps the SIM ids found in the call log to a SIM slot (0 = SIM 1, 1 = SIM 2).
+ * Returns an empty map when the phone has fewer than two active SIMs, so no badge is shown then.
+ */
+fun simSlotMap(context: Context): Map<String, Int> {
+    if (!context.has(Manifest.permission.READ_PHONE_STATE)) return emptyMap()
+    val map = HashMap<String, Int>()
+    try {
+        val sm = context.getSystemService(SubscriptionManager::class.java)
+        val subs = sm.activeSubscriptionInfoList ?: return emptyMap()
+        if (subs.size < 2) return emptyMap()
+        for (info in subs) {
+            map[info.subscriptionId.toString()] = info.simSlotIndex
+            val icc = try { info.iccId } catch (e: Exception) { null }
+            if (!icc.isNullOrBlank()) map[icc] = info.simSlotIndex
+        }
+        // Some phones use their own account ids: translate through the call accounts too.
+        for (handle in callCapableAccounts(context)) {
+            val subId = if (Build.VERSION.SDK_INT >= 30) {
+                context.getSystemService(TelephonyManager::class.java).getSubscriptionId(handle)
+            } else {
+                handle.id.toIntOrNull() ?: -1
+            }
+            val info = subs.firstOrNull { it.subscriptionId == subId } ?: continue
+            map[handle.id] = info.simSlotIndex
+        }
+    } catch (e: Exception) {
+        return emptyMap()
+    }
+    return map
+}
+
 fun simOptions(context: Context): List<SimOption> =
     callCapableAccounts(context).mapIndexed { i, h -> SimOption(h, simLabel(context, h, i)) }
 

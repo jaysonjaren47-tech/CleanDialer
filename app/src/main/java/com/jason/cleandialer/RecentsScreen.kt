@@ -23,7 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import android.provider.CallLog
+import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CallMissed
+import androidx.compose.material.icons.filled.CallReceived
 import androidx.compose.material.icons.filled.RemoveCircle
+import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Info
@@ -138,6 +143,7 @@ fun RecentsScreen(
 
         SearchBar(query) { query = it }
 
+        val simSlots = remember(shown) { simSlotMap(context) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             itemsIndexed(shown, key = { index, e -> "${e.ids.firstOrNull() ?: index}_$index" }) { _, e ->
                 val contact = contactFor(e)
@@ -182,7 +188,11 @@ fun RecentsScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(subtitle, color = colors.secondary, fontSize = 15.sp, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(subtitle, color = colors.secondary, fontSize = 15.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                            Spacer(Modifier.weight(1f))
+                            CallBadge(e, e.simAccountId?.let { simSlots[it] })
+                        }
                     }
                     Text(formatCallDate(e.date), color = colors.secondary, fontSize = 15.sp)
                     Spacer(Modifier.width(10.dp))
@@ -279,4 +289,40 @@ fun SearchBar(query: String, onChange: (String) -> Unit) {
         }
     }
     Spacer(Modifier.height(4.dp))
+}
+
+/** Small marker at the end of a recents row: the kind of call and, with two SIMs, which SIM it used. */
+@Composable
+private fun CallBadge(e: CallEntry, slot: Int?) {
+    val kindIcon = when (e.type) {
+        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> Icons.Filled.CallMissed
+        CallLog.Calls.OUTGOING_TYPE -> Icons.Filled.CallMade
+        CallLog.Calls.INCOMING_TYPE, CallLog.Calls.ANSWERED_EXTERNALLY_TYPE -> Icons.Filled.CallReceived
+        else -> null
+    }
+    val kindColor = when {
+        e.isMissed || e.type == CallLog.Calls.BLOCKED_TYPE -> colors.missed
+        e.isOutgoing -> colors.green
+        else -> colors.secondary
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (kindIcon != null) {
+            Icon(kindIcon, null, tint = kindColor, modifier = Modifier.size(16.dp))
+        }
+        if (slot != null) {
+            val simColor = if (slot == 0) colors.accent else Color(0xFFFF9F0A)
+            Spacer(Modifier.width(6.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(simColor.copy(alpha = 0.18f))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.SimCard, null, tint = simColor, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(2.dp))
+                Text("${slot + 1}", color = simColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }
