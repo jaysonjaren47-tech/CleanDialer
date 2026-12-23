@@ -1,5 +1,6 @@
 package com.jason.cleandialer
 
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -36,6 +37,8 @@ class CallService : InCallService() {
     private lateinit var incomingPill: IncomingPill
     private lateinit var ongoingPill: OngoingPill
 
+    private lateinit var proximity: ProximityController
+
     /** Removes the incoming pill as soon as the ringing call is answered, declined or hung up by the caller. */
     private val ringingWatcher = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
@@ -54,6 +57,17 @@ class CallService : InCallService() {
         CallManager.service = this
         createChannels(this)
 
+        proximity = ProximityController(this) {
+            if (!CallManager.screenVisible.value) startActivity(callScreenIntent(this, false))
+        }
+        scope.launch {
+            combine(CallManager.snapshot, CallManager.speakerOn, CallManager.earpiece) { _, speaker, earpiece ->
+                val call = CallManager.ongoingCall()
+                call != null && earpiece && !speaker &&
+                    !isServiceCode(call.details.handle?.schemeSpecificPart.orEmpty())
+            }.distinctUntilChanged().collect { proximity.setEnabled(it) }
+        }
+
         // Whenever calls change, or the call screen comes or goes, refresh the call-in-progress pill + notification.
         scope.launch {
             combine(CallManager.snapshot, CallManager.screenVisible) { _, visible -> visible }
@@ -64,6 +78,7 @@ class CallService : InCallService() {
     override fun onDestroy() {
         incomingPill.hide()
         ongoingPill.hide()
+        proximity.setEnabled(false)
         scope.cancel()
         if (CallManager.service === this) CallManager.service = null
         super.onDestroy()
@@ -72,6 +87,8 @@ class CallService : InCallService() {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         CallManager.addCall(call)
+        @Suppress("DEPRECATION")
+        CallManager.onAudioStateChanged(callAudioState)
 
         val number = call.details.handle?.schemeSpecificPart.orEmpty()
 

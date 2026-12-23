@@ -35,6 +35,10 @@ object CallManager {
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
+    /** True while call audio is on the earpiece (not speaker, Bluetooth or a wired headset). */
+    private val _earpiece = MutableStateFlow(true)
+    val earpiece: StateFlow<Boolean> = _earpiece.asStateFlow()
+
     /** True while the full call screen is on the display. The floating call pill shows when it is not. */
     private val _screenVisible = MutableStateFlow(false)
     val screenVisible: StateFlow<Boolean> = _screenVisible.asStateFlow()
@@ -77,11 +81,13 @@ object CallManager {
         if (state == null) return
         _speakerOn.value = state.route == CallAudioState.ROUTE_SPEAKER
         _muted.value = state.isMuted
+        _earpiece.value = state.route == CallAudioState.ROUTE_EARPIECE
     }
 
     /** Android 14+: the active audio device changed. */
     fun onEndpointChanged(endpoint: CallEndpoint) {
         _speakerOn.value = endpoint.endpointType == CallEndpoint.TYPE_SPEAKER
+        _earpiece.value = endpoint.endpointType == CallEndpoint.TYPE_EARPIECE
     }
 
     /** Android 14+: the list of audio devices changed. */

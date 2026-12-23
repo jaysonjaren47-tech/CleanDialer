@@ -1,5 +1,11 @@
 package com.jason.cleandialer
 
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.cos
+import kotlin.math.sin
 import android.content.Intent
 import android.os.Bundle
 import android.telecom.Call
@@ -284,13 +290,20 @@ private val GlassRim = Brush.linearGradient(
  */
 @Composable
 private fun CallBackground(photo: ImageBitmap?) {
+    val drift = rememberInfiniteTransition(label = "backdrop").animateFloat(
+        0f, 6.2832f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "drift"
+    )
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (photo != null) {
             Image(
                 bitmap = photo,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(48.dp),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val zoom = 1.18f + 0.08f * sin(drift.value)
+                    scaleX = zoom
+                    scaleY = zoom
+                }.blur(48.dp),
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.38f)))
         } else {
@@ -304,10 +317,12 @@ private fun CallBackground(photo: ImageBitmap?) {
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                fun glow(color: Color, cx: Float, cy: Float, radius: Float) {
+                fun glow(color: Color, x: Float, y: Float, radius: Float) {
+                    val cx = x + sin(drift.value + radius) * w * 0.16f
+                    val cy = y + cos(drift.value + radius) * h * 0.08f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(color.copy(alpha = 0.6f), Color.Transparent),
+                            listOf(color.copy(alpha = 0.85f), Color.Transparent),
                             center = Offset(cx, cy),
                             radius = radius,
                         ),
@@ -331,8 +346,7 @@ private fun GlassAvatar(name: String, photo: ImageBitmap?, onClick: () -> Unit) 
     Box(
         Modifier
             .size(260.dp)
-            .clip(CircleShape)
-            .border(1.5.dp, GlassRim, CircleShape)
+            .liquidGlass(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -344,11 +358,6 @@ private fun GlassAvatar(name: String, photo: ImageBitmap?, onClick: () -> Unit) 
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.06f)))
-                )
-            )
             Text(
                 name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
                 color = Color.White.copy(alpha = 0.88f),
@@ -372,22 +381,19 @@ private fun CallButton(
     val fillModifier = when {
         container != null -> Modifier.background(container, CircleShape)
         on -> Modifier.background(Color.White.copy(alpha = 0.92f), CircleShape)
-        else -> Modifier.background(
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))),
-            CircleShape,
-        )
+        else -> Modifier
     }
     val iconColor = if (container == null && on) Color(0xFF14102A) else Color.White
     val dim = if (enabled) 1f else 0.45f
+    val press = remember { MutableInteractionSource() }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
                 .size(84.dp)
-                .clip(CircleShape)
+                .liquidGlass(CircleShape, press)
                 .then(fillModifier)
-                .border(1.dp, GlassRim, CircleShape)
-                .clickable(enabled = enabled, onClick = onClick),
+                .clickable(press, LocalIndication.current, enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, label, tint = iconColor.copy(alpha = dim), modifier = Modifier.size(34.dp))
@@ -411,9 +417,7 @@ private fun SlideToAnswer(onAnswer: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(72.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f))))
-            .border(1.dp, GlassRim, RoundedCornerShape(50))
+            .liquidGlass(RoundedCornerShape(50))
             .onSizeChanged { trackWidthPx = it.width.toFloat() },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -457,17 +461,12 @@ private fun InCallKeypad(typed: String, onDigit: (Char) -> Unit) {
         rows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(vertical = 6.dp)) {
                 row.forEach { ch ->
+                    val press = remember { MutableInteractionSource() }
                     Box(
                         Modifier
                             .size(70.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.08f))
-                                )
-                            )
-                            .border(1.dp, GlassRim, CircleShape)
-                            .clickable { onDigit(ch) },
+                            .liquidGlass(CircleShape, press)
+                            .clickable(press, LocalIndication.current) { onDigit(ch) },
                         contentAlignment = Alignment.Center,
                     ) { Text(ch.toString(), color = Color.White, fontSize = 28.sp) }
                 }
