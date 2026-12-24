@@ -1,5 +1,7 @@
 package com.jason.cleandialer
 
+import android.telecom.CallAudioState
+import kotlinx.coroutines.flow.combine
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
@@ -85,9 +87,9 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
         compact.setOnClickListener(toggle)
         root.findViewById<View>(R.id.ongoing_header).setOnClickListener { onOpenCallScreen() }
 
+        val speakerIcon = speaker.drawable
         speaker.setOnClickListener {
-            CallManager.toggleSpeaker()
-            styleToggle(speaker, CallManager.speakerOn.value)
+            CallManager.cycleAudio()
         }
         mute.setOnClickListener {
             CallManager.toggleMute()
@@ -133,7 +135,8 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
                 when (call.state) {
                     Call.STATE_ACTIVE -> {
                         timer.text = formatDuration(secs)
-                        statusView.text = "Connected  ·  ${formatDuration(secs)}"
+                        val who = if (name == "Unknown number") call.details.handle?.schemeSpecificPart.orEmpty() else "Connected"
+                        statusView.text = "$who  ·  ${formatDuration(secs)}"
                         wave.animating = true
                     }
                     Call.STATE_HOLDING -> {
@@ -151,7 +154,11 @@ class OngoingPill(private val context: Context, private val scope: CoroutineScop
             }
         }
         jobs += scope.launch {
-            CallManager.speakerOn.collect { on -> styleToggle(speaker, on) }
+            combine(CallManager.route, CallManager.speakerOn) { route, on -> route to on }.collect { (route, on) ->
+                val bluetooth = route == CallAudioState.ROUTE_BLUETOOTH
+                if (bluetooth) speaker.setImageResource(R.drawable.ic_bluetooth_white) else speaker.setImageDrawable(speakerIcon)
+                styleToggle(speaker, on || bluetooth)
+            }
         }
         jobs += scope.launch {
             CallManager.muted.collect { on ->

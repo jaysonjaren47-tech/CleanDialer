@@ -28,7 +28,7 @@ fun Modifier.liquidGlass(shape: Shape, press: MutableInteractionSource? = null, 
         .drawWithCache {
             val outline = shape.createOutline(size, layoutDirection, this)
             onDrawWithContent {
-                val light = Offset(cos(angle.value), sin(angle.value)) * (size.minDimension / 2f)
+                val light = Offset(cos(angle.value + Tilt.angle), sin(angle.value + Tilt.angle)) * (size.minDimension / 2f)
                 // Almost clear in the middle, brighter at the edge, like a thick lens.
                 drawRect(Brush.radialGradient(
                     0f to tint.copy(alpha = 0.02f), 0.7f to tint.copy(alpha = 0.07f),

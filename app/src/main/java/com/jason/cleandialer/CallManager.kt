@@ -35,6 +35,31 @@ object CallManager {
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
+    private val _route = MutableStateFlow(CallAudioState.ROUTE_EARPIECE)
+    val route: StateFlow<Int> = _route.asStateFlow()
+
+    @Suppress("DEPRECATION")
+    fun bluetoothAvailable() =
+        ((service?.callAudioState?.supportedRouteMask ?: 0) and CallAudioState.ROUTE_BLUETOOTH) != 0
+
+    @Suppress("DEPRECATION")
+    fun setRoute(route: Int) { service?.setAudioRoute(route) }
+
+    /** For the pill: phone -> speaker -> Bluetooth, or plain speaker on/off without Bluetooth. */
+    fun cycleAudio() {
+        if (!bluetoothAvailable()) toggleSpeaker() else setRoute(
+            when (_route.value) {
+                CallAudioState.ROUTE_SPEAKER -> CallAudioState.ROUTE_BLUETOOTH
+                CallAudioState.ROUTE_BLUETOOTH -> CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                else -> CallAudioState.ROUTE_SPEAKER
+            }
+        )
+    }
+
+    fun merge(active: Call, held: Call) {
+        if (held in active.conferenceableCalls) active.conference(held) else active.mergeConference()
+    }
+
     /** True while call audio is on the earpiece (not speaker, Bluetooth or a wired headset). */
     private val _earpiece = MutableStateFlow(true)
     val earpiece: StateFlow<Boolean> = _earpiece.asStateFlow()
@@ -54,6 +79,7 @@ object CallManager {
 
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) = publish()
+        override fun onParentChanged(call: Call, parent: Call?) = publish()
         override fun onDetailsChanged(call: Call, details: Call.Details) = publish()
     }
 
@@ -81,6 +107,7 @@ object CallManager {
         if (state == null) return
         _speakerOn.value = state.route == CallAudioState.ROUTE_SPEAKER
         _muted.value = state.isMuted
+        _route.value = state.route
         _earpiece.value = state.route == CallAudioState.ROUTE_EARPIECE
     }
 
@@ -103,7 +130,7 @@ object CallManager {
 
     /** The call the user should be looking at: ringing first, then active, then anything else. */
     fun primaryCall(): Call? {
-        val calls = _snapshot.value.calls
+        val calls = _snapshot.value.calls.filter { it.parent == null }
         return calls.firstOrNull { it.state == Call.STATE_RINGING }
             ?: calls.firstOrNull { it.state == Call.STATE_ACTIVE }
             ?: calls.firstOrNull { it.state == Call.STATE_DIALING || it.state == Call.STATE_CONNECTING }
@@ -112,7 +139,7 @@ object CallManager {
     }
 
     /** A call that is connected, being dialed or on hold (not ringing, not choosing a SIM, not ended). */
-    fun ongoingCall(): Call? = _snapshot.value.calls.firstOrNull {
+    fun ongoingCall(): Call? = _snapshot.value.calls.filter { it.parent == null }.firstOrNull {
         it.state == Call.STATE_ACTIVE ||
             it.state == Call.STATE_DIALING ||
             it.state == Call.STATE_CONNECTING ||

@@ -37,6 +37,7 @@ class CallService : InCallService() {
     private lateinit var incomingPill: IncomingPill
     private lateinit var ongoingPill: OngoingPill
 
+    private var ringer: Ringer? = null
     private lateinit var proximity: ProximityController
 
     /** Removes the incoming pill as soon as the ringing call is answered, declined or hung up by the caller. */
@@ -56,6 +57,17 @@ class CallService : InCallService() {
         ongoingPill = OngoingPill(this, scope)
         CallManager.service = this
         createChannels(this)
+
+        ringer = Ringer(this)
+        scope.launch {
+            CallManager.snapshot.collect { snap ->
+                val incoming = snap.calls.firstOrNull { it.state == Call.STATE_RINGING }
+                ringer?.update(incoming?.let { it.details.handle?.schemeSpecificPart.orEmpty() })
+                val ongoing = CallManager.ongoingCall()
+                if (ongoing == null) CallAudio.stop()
+                else if (ongoing.state == Call.STATE_ACTIVE) CallAudio.start(applicationContext)
+            }
+        }
 
         proximity = ProximityController(this) {
             if (!CallManager.screenVisible.value) startActivity(callScreenIntent(this, false))
@@ -79,6 +91,8 @@ class CallService : InCallService() {
         incomingPill.hide()
         ongoingPill.hide()
         proximity.setEnabled(false)
+        ringer?.update(null)
+        CallAudio.stop()
         scope.cancel()
         if (CallManager.service === this) CallManager.service = null
         super.onDestroy()
@@ -100,7 +114,7 @@ class CallService : InCallService() {
 
         call.registerCallback(ringingWatcher)
         val info = ContactLookup.infoFor(this, number)
-        val name = info.name ?: number.ifBlank { "Unknown" }
+        val name = if (call.details.hasProperty(Call.Details.PROPERTY_CONFERENCE)) "Conference" else info.name ?: "Unknown number"
 
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val screenOn = getSystemService(PowerManager::class.java).isInteractive
@@ -112,7 +126,7 @@ class CallService : InCallService() {
             inUse && AppSettings.incomingStyle == IncomingStyle.Banner && IncomingPill.canShow(this) -> {
                 incomingPill.show(
                     name = name,
-                    label = if (info.name != null) "Mobile" else "Phone",
+                    label = if (info.name != null) "Mobile" else number,
                     photoUri = info.photoUri,
                     // Answering from the pill keeps you in whatever app you were using. The green call pill takes over.
                     onAnswer = { CallManager.answer(call) },
@@ -146,6 +160,17 @@ class CallService : InCallService() {
         super.onCallRemoved(call)
         call.unregisterCallback(ringingWatcher)
         CallManager.removeCall(call)
+        val started = call.details.connectTimeMillis
+        if (started > 0 && CallManager.snapshot.value.calls.isEmpty()) {
+            val number = call.details.handle?.schemeSpecificPart.orEmpty()
+            startActivity(
+                android.content.Intent(this, AfterCallActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("number", number)
+                    .putExtra("name", ContactLookup.infoFor(this, number).name ?: "Unknown number")
+                    .putExtra("length", formatDuration((System.currentTimeMillis() - started) / 1000))
+            )
+        }
         incomingPill.hide()
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
@@ -188,7 +213,7 @@ class CallService : InCallService() {
         // USSD codes never show a call UI.
         if (isServiceCode(number)) return
         val info = ContactLookup.infoFor(this, number)
-        val name = info.name ?: number.ifBlank { "Unknown" }
+        val name = if (call.details.hasProperty(Call.Details.PROPERTY_CONFERENCE)) "Conference" else info.name ?: "Unknown number"
 
         postOngoingNotification(call, name)
 

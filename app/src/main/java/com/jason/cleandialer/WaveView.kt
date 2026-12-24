@@ -63,7 +63,9 @@ class WaveView @JvmOverloads constructor(
         for (i in 0 until bars) {
             // Taller in the middle, softer toward the edges, each bar moving a little out of step.
             val envelope = 1f - abs(i - bars / 2f) / (bars / 2f) * 0.75f
-            val wobble = if (animating) 0.35f + 0.65f * abs(sin(phase * 1.0f + i * 0.9f)) else 0.2f
+            val swing = abs(sin(phase + i * 0.9f))
+            // Follow the voice once the microphone hears something, otherwise keep the plain animation.
+            val wobble = if (!animating) 0.2f else if (CallAudio.live) 0.12f + CallAudio.level * (0.5f + 0.38f * swing) else 0.35f + 0.65f * swing
             val h = (height * 0.9f * envelope * wobble).coerceAtLeast(barWidth)
             val x = i * gap + (gap - barWidth) / 2f
             rect.set(x, mid - h / 2f, x + barWidth, mid + h / 2f)

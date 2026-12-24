@@ -148,11 +148,11 @@ fun RecentsScreen(
             itemsIndexed(shown, key = { index, e -> "${e.ids.firstOrNull() ?: index}_$index" }) { _, e ->
                 val contact = contactFor(e)
                 val name = nameOf(e)
-                val title = name ?: e.number.ifBlank { "Unknown" }
+                val title = name ?: "Unknown number"
                 val subtitle = if (name != null) {
                     val label = contact?.label ?: "Mobile"
                     if (e.count > 1) "$label (${e.count})" else label
-                } else if (e.count > 1) "(${e.count})" else "Unknown number"
+                } else e.number + if (e.count > 1) " (${e.count})" else ""
 
                 fun openCard() {
                     if (contact != null) onOpenContact(contact) else addContact(context, e.number)
@@ -224,7 +224,12 @@ fun RecentsScreen(
                     Text("Delete", color = colors.red, fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = colors.accent) } },
+            dismissButton = {
+                Row {
+                    BlockButton(target.number)
+                    TextButton(onClick = { pendingDelete = null }) { Text("Cancel", color = colors.accent) }
+                }
+            },
         )
     }
 

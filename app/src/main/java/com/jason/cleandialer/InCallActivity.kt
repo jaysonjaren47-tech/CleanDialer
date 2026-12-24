@@ -1,5 +1,13 @@
 package com.jason.cleandialer
 
+import android.telecom.CallAudioState
+import android.widget.Toast
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.CallMerge
+import androidx.compose.material.icons.filled.SwapCalls
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -84,7 +92,7 @@ class InCallActivity : ComponentActivity() {
         enableEdgeToEdge()
         AppSettings.init(this)
         slideRequested = intent.getBooleanExtra(EXTRA_SLIDE, false)
-        setContent { DialerTheme { CallUI(slideRequested, onFinish = { finish() }) } }
+        setContent { DialerTheme { CallUI(slideRequested, onFinish = { finish() }); TiltLight() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -135,10 +143,11 @@ private fun CallUI(slideRequested: Boolean, onFinish: () -> Unit) {
 
     val number = call.details.handle?.schemeSpecificPart.orEmpty()
     val info = remember(number) { ContactLookup.infoFor(context, number) }
-    val photo = rememberPhoto(info.photoUri)
-    val displayName = info.name
+    val special = remember(number) { Specials.load(context, number) }
+    val photo = rememberPhoto(special?.photo?.ifEmpty { null } ?: info.photoUri)
+    val displayName = if (call.details.hasProperty(Call.Details.PROPERTY_CONFERENCE)) "Conference" else info.name
         ?: call.details.callerDisplayName?.takeIf { it.isNotBlank() }
-        ?: number.ifBlank { "Unknown" }
+        ?: "Unknown number"
 
     val state = call.state
     val statusText = when (state) {
@@ -181,6 +190,7 @@ private fun CallUI(slideRequested: Boolean, onFinish: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         CallBackground(photo)
+        special?.let { SpecialOverlay(it) }
 
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
@@ -240,15 +250,22 @@ private fun CallUI(slideRequested: Boolean, onFinish: () -> Unit) {
                             }
                         }
                     }
+                    if (number.isNotBlank()) QuickReply(call, number)
                 }
             } else {
                 val canHold = call.details.can(Call.Details.CAPABILITY_HOLD)
 
                 Column(Modifier.padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        CallButton(Icons.AutoMirrored.Filled.VolumeUp, "Speaker", on = speakerOn) {
-                            CallManager.toggleSpeaker()
+                    Box(Modifier.align(Alignment.CenterHorizontally)) { RecordButton() }
+                    val held = snapshot.calls.firstOrNull { it.state == Call.STATE_HOLDING && it != call && it.parent == null }
+                    if (held != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            CallButton(Icons.Filled.SwapCalls, "Swap") { held.unhold() }
+                            CallButton(Icons.Filled.CallMerge, "Merge") { CallManager.merge(call, held) }
                         }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        AudioButton(speakerOn)
                         CallButton(Icons.Filled.Pause, "Hold", on = state == Call.STATE_HOLDING, enabled = canHold) {
                             CallManager.toggleHold(call)
                         }
@@ -279,6 +296,51 @@ private fun CallUI(slideRequested: Boolean, onFinish: () -> Unit) {
 // ---------------------------------------------------------------------------------------------
 // Liquid glass pieces
 // ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun AudioButton(speakerOn: Boolean) {
+    val route by CallManager.route.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val bluetooth = route == CallAudioState.ROUTE_BLUETOOTH
+    Box {
+        CallButton(
+            if (bluetooth) Icons.Filled.Bluetooth else Icons.AutoMirrored.Filled.VolumeUp,
+            if (bluetooth) "Bluetooth" else "Speaker",
+            on = speakerOn || bluetooth,
+        ) { if (CallManager.bluetoothAvailable()) open = true else CallManager.toggleSpeaker() }
+        DropdownMenu(open, { open = false }) {
+            listOf(
+                "Phone" to CallAudioState.ROUTE_WIRED_OR_EARPIECE,
+                "Speaker" to CallAudioState.ROUTE_SPEAKER,
+                "Bluetooth" to CallAudioState.ROUTE_BLUETOOTH,
+            ).forEach { (label, target) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; CallManager.setRoute(target) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickReply(call: Call, number: String) {
+    val context = LocalContext.current.applicationContext
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("Reply with message", color = Color.White) }
+        DropdownMenu(open, { open = false }) {
+            listOf(
+                "I'll call you back.", "I'm in a meeting.", "I'm busy right now.",
+                "I'm driving. I'll call later.", "Please text me.",
+            ).forEach { message ->
+                DropdownMenuItem(text = { Text(message) }, onClick = {
+                    open = false
+                    CallManager.decline(call)
+                    val ok = SmsSender.send(context, number, message, -1)
+                    Toast.makeText(context, if (ok) "Sending message" else "Message not sent", Toast.LENGTH_SHORT).show()
+                })
+            }
+        }
+    }
+}
 
 private val GlassRim = Brush.linearGradient(
     listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.4f))

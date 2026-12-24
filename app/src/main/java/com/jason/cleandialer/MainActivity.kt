@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         AppSettings.init(this)
         CallService.createChannel(this)
         dialNumber = numberFrom(intent)
-        setContent { DialerTheme { DialerApp(dialNumber) { dialNumber = null }; UpdatePrompt() } }
+        setContent { DialerTheme { DialerApp(dialNumber) { dialNumber = null }; UpdatePrompt(); TiltLight() } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -210,6 +210,7 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
         val detail = contacts.firstOrNull { it.id == detailId }
         if (detail != null) {
             ContactDetailScreen(detail, contacts, onBack = { detailId = null }, onChanged = { refresh++ })
+            SpecialButton(detail.number, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
         }
 
         if (showSettings) SettingsScreen(onBack = { showSettings = false })

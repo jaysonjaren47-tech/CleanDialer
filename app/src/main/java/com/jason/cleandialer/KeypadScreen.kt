@@ -1,5 +1,9 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -187,8 +191,8 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "", onOpenCont
             Box(
                 Modifier
                     .size(78.dp)
-                    .clip(CircleShape)
-                    .background(colors.green)
+                    .liquidGlass(CircleShape)
+                    .background(colors.green.copy(alpha = 0.8f))
                     .combinedClickable(onClick = { call() }),
                 contentAlignment = Alignment.Center,
             ) {
@@ -218,12 +222,13 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "", onOpenCont
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun KeyButton(main: String, sub: String, onLongPress: (() -> Unit)? = null, onPress: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val tint = if (colors.background.luminance() < 0.5f) Color.White else Color.Gray
     Box(
         modifier = Modifier
             .size(78.dp)
-            .clip(CircleShape)
-            .background(colors.key)
-            .combinedClickable(onClick = onPress, onLongClick = onLongPress),
+            .liquidGlass(CircleShape, press, tint)
+            .combinedClickable(press, LocalIndication.current, onClick = onPress, onLongClick = onLongPress),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
