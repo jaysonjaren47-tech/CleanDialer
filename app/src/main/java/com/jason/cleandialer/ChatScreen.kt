@@ -544,8 +544,7 @@ fun ChatScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(bottom = 6.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.surface)
+                            .glass(RoundedCornerShape(14.dp), colors.surface)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -655,8 +654,7 @@ fun ChatScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(colors.surface)
+                    .glass(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), colors.surface)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -797,7 +795,7 @@ private fun AttachItem(icon: ImageVector, label: String, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(60.dp).clip(CircleShape).background(colors.key),
+            Modifier.size(60.dp).glass(CircleShape, colors.key),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, label, tint = colors.text, modifier = Modifier.size(26.dp)) }
         Text(label, color = colors.text, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
@@ -886,8 +884,7 @@ private fun Bubble(
             Row(
                 Modifier
                     .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.surface)
+                    .glass(RoundedCornerShape(50), colors.surface)
                     .clickable { onCopyCode(code) }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,

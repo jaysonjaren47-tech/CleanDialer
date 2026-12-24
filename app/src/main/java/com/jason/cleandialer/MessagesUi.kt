@@ -108,16 +108,14 @@ fun GlassCircle(icon: ImageVector, description: String, size: Dp = 42.dp, tint: 
 fun SegmentedTabs(options: List<String>, selected: Int, badges: List<Int>, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .clip(RoundedCornerShape(50))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(50), colors.surface)
             .padding(4.dp),
     ) {
         options.forEachIndexed { i, label ->
             Row(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (i == selected) colors.key else Color.Transparent)
+                    .selectedGlass(i == selected)
                     .clickable { onSelect(i) }
                     .padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -160,8 +158,7 @@ fun ActionDialog(title: String, actions: List<SheetAction>, onDismiss: () -> Uni
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.key)
+                            .glass(RoundedCornerShape(14.dp), colors.key)
                             .clickable {
                                 onDismiss()
                                 a.onClick()

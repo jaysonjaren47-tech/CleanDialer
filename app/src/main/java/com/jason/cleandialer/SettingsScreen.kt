@@ -61,8 +61,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Modifier
                     .align(Alignment.CenterStart)
                     .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface)
+                    .glass(CircleShape, colors.surface)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = colors.text) }
@@ -133,8 +132,7 @@ private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(18.dp), colors.surface)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -162,8 +160,7 @@ private fun <T> ChoiceRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(18.dp), colors.surface)
             .clickable { showDialog = true }
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -87,8 +87,7 @@ fun NewMessageScreen(contacts: List<Contact>, onBack: () -> Unit, onPick: (Strin
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.surface)
+                .glass(RoundedCornerShape(16.dp), colors.surface)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -147,8 +146,7 @@ private fun InfoSwitch(title: String, checked: Boolean, onChange: (Boolean) -> U
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(18.dp), colors.surface)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -166,8 +164,7 @@ private fun InfoButton(title: String, color: androidx.compose.ui.graphics.Color,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(18.dp), colors.surface)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 15.dp),
     )
@@ -215,8 +212,7 @@ fun ChatInfoScreen(
                     Column(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(colors.surface)
+                            .glass(RoundedCornerShape(18.dp), colors.surface)
                             .clickable { callStarter(address) }
                             .padding(vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -227,8 +223,7 @@ fun ChatInfoScreen(
                     Column(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(colors.surface)
+                            .glass(RoundedCornerShape(18.dp), colors.surface)
                             .clickable {
                                 if (contact != null) openContact(context, contact.id) else addContact(context, address)
                             }
@@ -317,8 +312,7 @@ fun BlockedScreen(index: ContactIndex, onBack: () -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.surface)
+                        .glass(RoundedCornerShape(18.dp), colors.surface)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

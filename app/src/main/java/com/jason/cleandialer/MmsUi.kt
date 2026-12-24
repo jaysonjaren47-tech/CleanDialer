@@ -226,8 +226,7 @@ fun DownloadTile(size: Long, note: String?, onClick: () -> Unit, modifier: Modif
     val busy = note == MmsNotes.DOWNLOADING
     Row(
         modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.key)
+            .glass(RoundedCornerShape(18.dp), colors.key)
             .clickable(enabled = !busy, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -269,7 +268,7 @@ fun AttachmentStrip(picked: List<Attachment>, onRemove: (Attachment) -> Unit) {
     ) {
         items(picked, key = { it.uri.toString() }) { item ->
             Box(Modifier.size(72.dp)) {
-                Box(Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)).background(colors.surface), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(72.dp).glass(RoundedCornerShape(14.dp), colors.surface), contentAlignment = Alignment.Center) {
                     if (item.mime.startsWith("image/")) {
                         UriThumb(item.uri, 72.dp)
                     } else {
@@ -315,8 +314,7 @@ fun StickerSheet(onPick: (String) -> Unit, onFromPhone: () -> Unit, onClose: () 
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(colors.surface)
+                .glass(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), colors.surface)
                 .navigationBarsPadding()
                 .padding(16.dp),
         ) {

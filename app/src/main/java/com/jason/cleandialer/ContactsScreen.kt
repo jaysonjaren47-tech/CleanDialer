@@ -82,7 +82,7 @@ fun ContactsScreen(contacts: List<Contact>, onOpenContact: (Contact) -> Unit, on
                 modifier = Modifier.weight(1f),
             )
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(colors.surface).clickable { addContact(context) },
+                Modifier.size(40.dp).glass(CircleShape, colors.surface).clickable { addContact(context) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Add, "New contact", tint = colors.text) }
         }

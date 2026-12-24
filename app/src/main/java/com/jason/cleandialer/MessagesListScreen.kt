@@ -178,8 +178,7 @@ fun MessagesListScreen(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.surface)
+                        .glass(RoundedCornerShape(50), colors.surface)
                         .clickable {
                             editing = !editing
                             selected = emptySet()

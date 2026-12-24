@@ -262,8 +262,7 @@ fun SimChooserDialog(options: List<SimOption>, onPick: (SimOption) -> Unit, onDi
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(colors.key)
+                            .glass(RoundedCornerShape(18.dp), colors.key)
                             .clickable { onPick(option) }
                             .padding(horizontal = 16.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,

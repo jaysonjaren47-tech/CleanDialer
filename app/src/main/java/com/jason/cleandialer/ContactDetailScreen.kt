@@ -109,8 +109,7 @@ fun ContactDetailScreen(
                 Modifier
                     .align(Alignment.CenterStart)
                     .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface)
+                    .glass(CircleShape, colors.surface)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = colors.text) }
@@ -122,8 +121,7 @@ fun ContactDetailScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.surface)
+                    .glass(RoundedCornerShape(50), colors.surface)
                     .clickable { editContact(context, contact.id) }
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             )
@@ -254,8 +252,7 @@ fun ContactDetailScreen(
 private fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(18.dp), colors.surface)
             .clickable(onClick = onClick)
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -269,7 +266,7 @@ private fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, onC
 @Composable
 private fun Card(content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface)
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), colors.surface)
     ) { content() }
 }
 

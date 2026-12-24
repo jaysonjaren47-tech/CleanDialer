@@ -153,13 +153,18 @@ fun DialerTheme(content: @Composable () -> Unit) {
 fun Modifier.glass(shape: Shape = RoundedCornerShape(36.dp), tint: Color = colors.bar): Modifier {
     if (!AppSettings.liquidGlass) return this.clip(shape).background(tint)
     val dark = colors.isDark
+    // A thin backing keeps text readable; the liquid glass on top supplies the light and the rim.
     return this
         .clip(shape)
-        .background(tint.copy(alpha = if (dark) 0.72f else 0.78f))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.12f else 0.35f), Color.Transparent)))
-        .border(
-            1.dp,
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.35f else 0.8f), Color.White.copy(alpha = 0.05f))),
-            shape,
-        )
+        .background(tint.copy(alpha = if (dark) 0.6f else 0.75f))
+        .liquidGlass(shape, tint = if (dark) Color.White else Color.Gray)
+}
+
+/** The selected part of a switcher is a clear drop of glass. */
+@Composable
+fun Modifier.selectedGlass(selected: Boolean): Modifier {
+    val shape = RoundedCornerShape(50)
+    return if (!selected) clip(shape)
+    else if (!AppSettings.liquidGlass) clip(shape).background(colors.key)
+    else liquidGlass(shape, tint = if (colors.isDark) Color.White else Color.Gray)
 }

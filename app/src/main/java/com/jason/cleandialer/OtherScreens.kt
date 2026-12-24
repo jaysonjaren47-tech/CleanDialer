@@ -97,8 +97,7 @@ fun FavoritesScreen(contacts: List<Contact>, onChanged: () -> Unit, onOpenContac
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.surface)
+                    .glass(RoundedCornerShape(50), colors.surface)
                     .clickable { editing = !editing }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             )
@@ -113,8 +112,7 @@ fun FavoritesScreen(contacts: List<Contact>, onChanged: () -> Unit, onOpenContac
                 Modifier
                     .align(Alignment.CenterEnd)
                     .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface)
+                    .glass(CircleShape, colors.surface)
                     .clickable { picking = true },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Add, "Add favorite", tint = colors.text) }
@@ -392,8 +390,7 @@ fun VoicemailScreen(contacts: List<Contact>) {
                         Box(
                             Modifier
                                 .size(42.dp)
-                                .clip(CircleShape)
-                                .background(colors.surface)
+                                .glass(CircleShape, colors.surface)
                                 .clickable(enabled = v.hasContent) { togglePlay(v) },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -407,8 +404,7 @@ fun VoicemailScreen(contacts: List<Contact>) {
                         Box(
                             Modifier
                                 .size(42.dp)
-                                .clip(CircleShape)
-                                .background(colors.surface)
+                                .glass(CircleShape, colors.surface)
                                 .clickable {
                                     if (playing) stopPlayback()
                                     if (deleteVoicemail(context, v.id)) reload++

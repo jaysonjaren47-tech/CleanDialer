@@ -98,8 +98,7 @@ fun RecentsScreen(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.surface)
+                        .glass(RoundedCornerShape(50), colors.surface)
                         .clickable { editing = !editing }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
@@ -111,8 +110,7 @@ fun RecentsScreen(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(colors.surface)
+                            .glass(RoundedCornerShape(50), colors.surface)
                             .clickable { confirmClear = true }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -122,8 +120,7 @@ fun RecentsScreen(
                 Row(
                     Modifier
                         .align(Alignment.Center)
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.surface)
+                        .glass(RoundedCornerShape(50), colors.surface)
                         .padding(4.dp),
                 ) {
                     Segment("All", !missedOnly) { missedOnly = false }
@@ -134,8 +131,7 @@ fun RecentsScreen(
                 Modifier
                     .align(Alignment.CenterEnd)
                     .size(42.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface)
+                    .glass(CircleShape, colors.surface)
                     .clickable(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Settings, "Display options", tint = colors.text) }
@@ -257,8 +253,7 @@ fun RecentsScreen(
 private fun Segment(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.key else Color.Transparent)
+            .selectedGlass(selected)
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
@@ -274,8 +269,7 @@ fun SearchBar(query: String, onChange: (String) -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(50))
-            .background(colors.surface)
+            .glass(RoundedCornerShape(50), colors.surface)
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
