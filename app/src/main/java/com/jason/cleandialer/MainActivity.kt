@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         AppSettings.init(this)
         CallService.createChannel(this)
         dialNumber = numberFrom(intent)
-        setContent { DialerTheme { DialerApp(dialNumber) { dialNumber = null } } }
+        setContent { DialerTheme { DialerApp(dialNumber) { dialNumber = null }; UpdatePrompt() } }
     }
 
     override fun onNewIntent(intent: Intent) {

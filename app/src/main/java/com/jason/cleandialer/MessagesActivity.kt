@@ -70,7 +70,7 @@ class MessagesActivity : ComponentActivity() {
         MessagePrefs.init(this)
         MessageNotifications.createChannels(this)
         launchScreen = screenFrom(intent)
-        setContent { DialerTheme { MessagesApp(launchScreen) { launchScreen = null } } }
+        setContent { DialerTheme { MessagesApp(launchScreen) { launchScreen = null }; UpdatePrompt() } }
     }
 
     override fun onNewIntent(intent: Intent) {

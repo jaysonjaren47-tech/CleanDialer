@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val buildNumber = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
+val keystore: String? = System.getenv("KEYSTORE_FILE")
+
 android {
     namespace = "com.jason.cleandialer"
     compileSdk = 35
@@ -12,8 +15,20 @@ android {
         applicationId = "com.jason.cleandialer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = buildNumber
+        resValue("string", "update_repo", System.getenv("GITHUB_REPOSITORY") ?: "")
+        versionName = "1.$buildNumber"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            if (keystore != null) {
+                storeFile = file(keystore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "cleandialer"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -31,6 +46,7 @@ android {
     }
     buildFeatures {
         compose = true
+        resValues = true
     }
 }
 
