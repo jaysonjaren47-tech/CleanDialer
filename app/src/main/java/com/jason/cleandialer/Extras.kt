@@ -1,5 +1,8 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.content.*
@@ -198,22 +201,35 @@ fun SpecialButton(number: String, modifier: Modifier) {
             s = s.copy(photo = uri.toString())
         }
     }
-    Button(onClick = { open = true }, modifier = modifier) { Text("Special call screen") }
+    Text(
+        "Special call screen", color = colors.accent, fontSize = 17.sp,
+        modifier = modifier.fillMaxWidth().clickable { open = true }.padding(16.dp),
+    )
     if (!open) return
     AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text("Special call screen") },
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text("Special call screen", color = colors.text, fontWeight = FontWeight.Bold) },
         text = {
             Column {
-                TextButton(onClick = { s = s.copy(color = (s.color + 1) % palette.size) }) { Text("Colour: ${palette[s.color].first}") }
-                TextButton(onClick = { s = s.copy(hearts = !s.hearts) }) { Text("Floating hearts: ${if (s.hearts) "On" else "Off"}") }
-                TextButton(onClick = { s = s.copy(vibrate = !s.vibrate) }) { Text("Heartbeat vibration: ${if (s.vibrate) "On" else "Off"}") }
-                TextButton(onClick = { pick.launch(arrayOf("image/*")) }) { Text(if (s.photo.isEmpty()) "Choose photo" else "Change photo") }
+                OptionRow("Colour", palette[s.color].first) { s = s.copy(color = (s.color + 1) % palette.size) }
+                OptionRow("Floating hearts", if (s.hearts) "On" else "Off") { s = s.copy(hearts = !s.hearts) }
+                OptionRow("Heartbeat vibration", if (s.vibrate) "On" else "Off") { s = s.copy(vibrate = !s.vibrate) }
+                OptionRow("Photo", if (s.photo.isEmpty()) "Choose" else "Change") { pick.launch(arrayOf("image/*")) }
             }
         },
-        confirmButton = { TextButton(onClick = { Specials.save(context, number, s); open = false }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = { Specials.save(context, number, null); open = false }) { Text("Remove") } },
+        confirmButton = { TextButton(onClick = { Specials.save(context, number, s); open = false }) { Text("Save", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { Specials.save(context, number, null); open = false }) { Text("Remove", color = colors.red) } },
     )
+}
+
+@Composable
+private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp)) {
+        Text(label, color = colors.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(value, color = colors.accent, fontSize = 16.sp)
+    }
 }
 
 @Composable
@@ -260,6 +276,7 @@ fun BlockButton(number: String) {
 class AfterCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppSettings.init(this)
         val number = intent.getStringExtra("number").orEmpty()
         val name = intent.getStringExtra("name").orEmpty()
         val length = intent.getStringExtra("length").orEmpty()

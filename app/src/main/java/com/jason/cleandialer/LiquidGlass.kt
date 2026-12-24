@@ -1,5 +1,6 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.background
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -20,6 +21,9 @@ fun Modifier.liquidGlass(shape: Shape, press: MutableInteractionSource? = null, 
     val source = press ?: remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(0.35f, 500f), label = "squish")
+    if (!AppSettings.liquidGlass) {
+        return@composed graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape).background(tint.copy(alpha = 0.18f))
+    }
     val angle = rememberInfiniteTransition(label = "glass").animateFloat(
         0f, 6.2832f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "light"
     )

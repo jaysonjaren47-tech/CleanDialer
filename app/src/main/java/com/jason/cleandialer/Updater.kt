@@ -1,5 +1,14 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.content.Intent
 import androidx.compose.material3.AlertDialog
@@ -39,9 +48,25 @@ private fun findUpdate(context: Context): Update? = runCatching {
     else Update(version, json.getJSONArray("assets").getJSONObject(0).getString("browser_download_url"))
 }.getOrNull()
 
-private fun download(context: Context, url: String): File {
+private fun download(context: Context, url: String, onProgress: (Long, Long) -> Unit): File {
     val file = File(context.cacheDir, "update.apk")
-    open(url).inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+    val connection = open(url)
+    connection.setRequestProperty("Accept-Encoding", "identity")
+    val total = connection.contentLengthLong
+    connection.inputStream.use { input ->
+        file.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var done = 0L
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                output.write(buffer, 0, n)
+                done += n
+                onProgress(done, total)
+            }
+        }
+    }
+    check(total <= 0 || file.length() == total) { "Download stopped early" }
     return file
 }
 
@@ -62,6 +87,8 @@ fun UpdatePrompt() {
     var later by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var done by remember { mutableLongStateOf(0L) }
+    var total by remember { mutableLongStateOf(0L) }
 
     LifecycleResumeEffect(Unit) {
         scope.launch { update = withContext(Dispatchers.IO) { findUpdate(context) } }
@@ -71,26 +98,38 @@ fun UpdatePrompt() {
     val found = update ?: return
     if (later) return
     AlertDialog(
-        onDismissRequest = { later = true },
-        title = { Text("Update available") },
+        onDismissRequest = { if (!busy) later = true },
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(if (busy) "Downloading update" else "Update available", fontWeight = FontWeight.Bold) },
         text = {
-            Text(
-                if (busy) "Downloading..."
-                else if (failed) "The update did not work. Check your internet and try again."
-                else "Version ${found.version} is ready to install."
-            )
+            if (busy) {
+                val fraction = if (total > 0) done.toFloat() / total else 0f
+                Column {
+                    Text("Clean Dialer, version 1.${found.version}")
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Text("%d%%   %.1f of %.1f MB".format((fraction * 100).toInt(), done / 1048576f, total.coerceAtLeast(0) / 1048576f))
+                }
+            } else {
+                Text(
+                    if (failed) "The update did not work. Check your internet and try again."
+                    else "Version 1.${found.version} is ready to install."
+                )
+            }
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 busy = true
+                done = 0L
                 failed = false
                 scope.launch {
-                    runCatching { install(context, withContext(Dispatchers.IO) { download(context, found.url) }) }
+                    runCatching { install(context, withContext(Dispatchers.IO) { download(context, found.url) { d, t -> done = d; total = t } }) }
                         .onFailure { failed = true }
                     busy = false
                 }
             }) { Text("Update") }
         },
-        dismissButton = { TextButton(onClick = { later = true }) { Text("Later") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { later = true }) { Text("Later") } },
     )
 }

@@ -1,5 +1,6 @@
 package com.jason.cleandialer
 
+import androidx.compose.material3.Typography
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -86,6 +87,28 @@ val LocalDialerColors = staticCompositionLocalOf { DarkPalette }
 val colors: DialerColors
     @Composable get() = LocalDialerColors.current
 
+private fun appTypography(bold: Boolean): Typography {
+    val base = Typography()
+    fun TextStyle.app() = copy(fontFamily = InterFamily, fontWeight = if (bold) FontWeight.Medium else fontWeight)
+    return Typography(
+        displayLarge = base.displayLarge.app(),
+        displayMedium = base.displayMedium.app(),
+        displaySmall = base.displaySmall.app(),
+        headlineLarge = base.headlineLarge.app(),
+        headlineMedium = base.headlineMedium.app(),
+        headlineSmall = base.headlineSmall.app(),
+        titleLarge = base.titleLarge.app(),
+        titleMedium = base.titleMedium.app(),
+        titleSmall = base.titleSmall.app(),
+        bodyLarge = base.bodyLarge.app(),
+        bodyMedium = base.bodyMedium.app(),
+        bodySmall = base.bodySmall.app(),
+        labelLarge = base.labelLarge.app(),
+        labelMedium = base.labelMedium.app(),
+        labelSmall = base.labelSmall.app(),
+    )
+}
+
 @Composable
 fun DialerTheme(content: @Composable () -> Unit) {
     val dark = when (AppSettings.themeMode) {
@@ -103,7 +126,15 @@ fun DialerTheme(content: @Composable () -> Unit) {
         LocalDialerColors provides palette,
         LocalDensity provides density,
     ) {
-        MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+        val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+            primary = palette.accent, onPrimary = Color.White,
+            background = palette.background, onBackground = palette.text,
+            surface = palette.surface, onSurface = palette.text, onSurfaceVariant = palette.secondary,
+            surfaceContainerLow = palette.surface, surfaceContainer = palette.surface,
+            surfaceContainerHigh = palette.surface, surfaceContainerHighest = palette.key,
+            secondaryContainer = palette.key, outline = palette.divider,
+        )
+        MaterialTheme(colorScheme = scheme, typography = appTypography(AppSettings.boldText)) {
             ProvideTextStyle(
                 TextStyle(
                     fontFamily = InterFamily,

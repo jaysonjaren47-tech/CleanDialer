@@ -210,7 +210,6 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
         val detail = contacts.firstOrNull { it.id == detailId }
         if (detail != null) {
             ContactDetailScreen(detail, contacts, onBack = { detailId = null }, onChanged = { refresh++ })
-            SpecialButton(detail.number, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
         }
 
         if (showSettings) SettingsScreen(onBack = { showSettings = false })

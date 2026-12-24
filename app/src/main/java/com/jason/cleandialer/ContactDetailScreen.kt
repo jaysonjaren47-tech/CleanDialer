@@ -213,6 +213,9 @@ fun ContactDetailScreen(
             }
 
             Spacer(Modifier.height(14.dp))
+            Card { SpecialButton(contact.number, Modifier) }
+
+            Spacer(Modifier.height(14.dp))
             Card {
                 Text(
                     "Delete Contact",
