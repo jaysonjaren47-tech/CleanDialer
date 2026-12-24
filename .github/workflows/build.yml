@@ -30,8 +30,18 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Prepare signing key
+        env:
+          KEY: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Add the KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets"; exit 1; }
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.p12"
+
       - name: Build debug APK
         id: build
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
           chmod +x gradlew
@@ -42,6 +52,15 @@ jobs:
         with:
           name: CleanDialer-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release for in-app updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$((100 + GITHUB_RUN_NUMBER))
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/CleanDialer.apk"
+          gh release delete "v$V" --yes --cleanup-tag || true
+          gh release create "v$V" "$RUNNER_TEMP/CleanDialer.apk" --title "Version $V" --notes "App update" --latest
 
       - name: Save the unpacked source files into the repo
         continue-on-error: true
@@ -68,3 +87,4 @@ jobs:
           git add build-log.txt
           git commit -qm "Build log for run $GITHUB_RUN_ID"
           git push -q --force origin build-logs
+
