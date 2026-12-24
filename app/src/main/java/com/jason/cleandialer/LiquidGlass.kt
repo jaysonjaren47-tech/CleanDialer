@@ -16,7 +16,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Clear glass: bright bending edges, a light that travels around the rim, and a springy squish on press. */
-fun Modifier.liquidGlass(shape: Shape, press: MutableInteractionSource? = null): Modifier = composed {
+fun Modifier.liquidGlass(shape: Shape, press: MutableInteractionSource? = null, tint: Color = Color.White): Modifier = composed {
     val source = press ?: remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(0.35f, 500f), label = "squish")
@@ -31,14 +31,14 @@ fun Modifier.liquidGlass(shape: Shape, press: MutableInteractionSource? = null):
                 val light = Offset(cos(angle.value), sin(angle.value)) * (size.minDimension / 2f)
                 // Almost clear in the middle, brighter at the edge, like a thick lens.
                 drawRect(Brush.radialGradient(
-                    0f to Color.White.copy(alpha = 0.02f), 0.7f to Color.White.copy(alpha = 0.07f),
-                    1f to Color.White.copy(alpha = 0.26f), radius = size.maxDimension * 0.55f))
+                    0f to tint.copy(alpha = 0.02f), 0.7f to tint.copy(alpha = 0.07f),
+                    1f to tint.copy(alpha = 0.26f), radius = size.maxDimension * 0.55f))
                 drawRect(Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
+                    listOf(tint.copy(alpha = 0.34f), Color.Transparent),
                     center = center + light, radius = size.minDimension * 0.55f))
                 drawContent()
                 drawOutline(outline, Brush.linearGradient(
-                    listOf(Color.White, Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.7f)),
+                    listOf(tint, tint.copy(alpha = 0.08f), tint.copy(alpha = 0.7f)),
                     start = center - light, end = center + light), style = Stroke(3.dp.toPx()))
             }
         }

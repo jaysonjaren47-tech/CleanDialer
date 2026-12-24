@@ -1,5 +1,13 @@
 package com.jason.cleandialer
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Context
@@ -106,7 +114,7 @@ private fun isDefaultDialer(context: Context): Boolean {
 @Composable
 private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
     val context = LocalContext.current
-    var tab by remember { mutableStateOf(Tab.Keypad) }
+    var tab by remember { mutableStateOf(Tab.Recents) }
     var showSettings by remember { mutableStateOf(false) }
     var detailId by remember { mutableStateOf<Long?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -144,6 +152,13 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
         calls = l
     }
 
+    // Coming back after 30 seconds or more away also opens Recents.
+    var leftAt by remember { mutableStateOf(0L) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leftAt = android.os.SystemClock.elapsedRealtime() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 30_000 && incomingNumber == null) tab = Tab.Recents
+    }
+
     // Jump to the keypad when another app asks us to dial a number.
     LaunchedEffect(incomingNumber) { if (incomingNumber != null) tab = Tab.Keypad }
 
@@ -179,7 +194,7 @@ private fun DialerApp(incomingNumber: String?, onNumberUsed: () -> Unit) {
                     )
                     Tab.Contacts -> ContactsScreen(contacts, onOpenContact = { detailId = it.id }, onChanged = { refresh++ })
                     Tab.Keypad -> androidx.compose.runtime.key(incomingNumber) {
-                        KeypadScreen(contacts, incomingNumber.orEmpty())
+                        KeypadScreen(contacts, incomingNumber.orEmpty()) { detailId = it.id }
                     }
                     Tab.Voicemail -> VoicemailScreen(contacts)
                 }
@@ -242,27 +257,34 @@ private fun DefaultBanner(onClick: () -> Unit) {
 
 @Composable
 private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    Row(
+    val shape = RoundedCornerShape(36.dp)
+    val tint = if (colors.background.luminance() < 0.5f) Color.White else Color.Gray
+    BoxWithConstraints(
         modifier
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .fillMaxWidth()
-            .glass(RoundedCornerShape(36.dp))
+            .clip(shape)
+            .background(colors.background.copy(alpha = 0.75f))
+            .liquidGlass(shape, tint = tint)
             .padding(6.dp),
     ) {
-        Tab.values().forEach { t ->
-            val active = t == selected
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(if (active) colors.barSelected else androidx.compose.ui.graphics.Color.Transparent)
-                    .clickable { onSelect(t) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(t.icon, t.label, tint = if (active) colors.accent else colors.text, modifier = Modifier.padding(bottom = 2.dp))
-                Text(t.label, color = if (active) colors.accent else colors.text, fontSize = 11.sp)
+        val width = maxWidth / Tab.values().size
+        val x by animateDpAsState(width * selected.ordinal, spring(0.6f, 300f), label = "tab")
+        // The glass drop that slides to the chosen tab.
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.offset(x = x).width(width).fillMaxHeight().liquidGlass(RoundedCornerShape(30.dp), tint = tint))
+        }
+        Row {
+            Tab.values().forEach { t ->
+                val color = if (t == selected) colors.accent else colors.text
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(30.dp)).clickable { onSelect(t) }.padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(t.icon, t.label, tint = color, modifier = Modifier.padding(bottom = 2.dp))
+                    Text(t.label, color = color, fontSize = 11.sp)
+                }
             }
         }
     }

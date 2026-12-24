@@ -1,5 +1,24 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import android.media.AudioManager
+import android.media.ToneGenerator
+import kotlinx.coroutines.awaitCancellation
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -45,11 +64,30 @@ private val keys = listOf(
     Triple("*", "", '*'), Triple("0", "+", '0'), Triple("#", "", '#'),
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
-fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
+fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "", onOpenContact: (Contact) -> Unit = {}) {
     val context = LocalContext.current
-    var number by remember { mutableStateOf(initialNumber) }
+    var field by remember { mutableStateOf(TextFieldValue(initialNumber, TextRange(initialNumber.length))) }
+    val number = field.text
+    // Typing and deleting happen where the cursor is.
+    fun type(s: String) {
+        val a = field.selection.min
+        field = TextFieldValue(number.replaceRange(a, field.selection.max, s), TextRange(a + s.length))
+    }
+    fun erase() {
+        val end = field.selection.max
+        val start = if (field.selection.collapsed) end - 1 else field.selection.min
+        if (start >= 0) field = TextFieldValue(number.removeRange(start, end), TextRange(start))
+    }
+    val tones = remember { runCatching { ToneGenerator(AudioManager.STREAM_DTMF, 80) }.getOrNull() }
+    DisposableEffect(Unit) { onDispose { tones?.release() } }
+    fun beep(c: Char) {
+        // Quiet when the phone is on silent or vibrate.
+        if (context.getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+            tones?.startTone("0123456789*#".indexOf(c), 120)
+        }
+    }
     val callStarter = rememberCallStarter()
 
     // Contact suggestion as you type: first contact whose number contains what has been typed.
@@ -63,6 +101,7 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
         if (number.isBlank()) return
         // Asks which SIM to use when there are two, calls straight away with one. Works for USSD codes too.
         callStarter(number)
+        field = TextFieldValue()
     }
 
     Column(
@@ -71,36 +110,56 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
     ) {
         Spacer(Modifier.height(24.dp))
 
-        // Number display. Long-press the backspace to clear everything.
-        Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = number,
-                color = colors.text,
-                fontSize = if (number.length > 12) 28.sp else 38.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
+        // Number display: shrinks to fit, with a blinking cursor and no system keyboard.
+        val focus = remember { FocusRequester() }
+        val measurer = rememberTextMeasurer()
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val base = LocalTextStyle.current.merge(
+                    TextStyle(color = colors.text, fontSize = 38.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                )
+                val wide = measurer.measure(number, base, maxLines = 1, softWrap = false).size.width
+                val room = constraints.maxWidth * 0.95f
+                val size = if (wide > room) (38f * room / wide).coerceAtLeast(16f) else 38f
+                InterceptPlatformTextInput(PlatformTextInputInterceptor { _, _ -> awaitCancellation() }) {
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { field = it },
+                        textStyle = base.copy(fontSize = size.sp),
+                        singleLine = true,
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                }
+            }
             if (number.isNotEmpty()) {
                 Icon(
                     Icons.Filled.PersonAdd,
                     contentDescription = "Add contact",
                     tint = colors.accent,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(26.dp)
+                    modifier = Modifier.padding(start = 8.dp).size(26.dp)
                         .combinedClickable(onClick = { addContact(context, number) }),
                 )
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+        // Saved contact: tap the name to view, tap the green phone to call.
+        Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
             if (match != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(match.name, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
-                    Spacer(Modifier.size(8.dp))
-                    Text(match.number, color = colors.secondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.weight(1f, fill = false).clickable { onOpenContact(match) }.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(match.name, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+                        Spacer(Modifier.size(8.dp))
+                        Text(match.number, color = colors.secondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(
+                        Icons.Filled.Call, "Call ${match.name}", tint = colors.green,
+                        modifier = Modifier.clickable { callStarter(match.number); field = TextFieldValue() }.padding(8.dp),
+                    )
                 }
             }
         }
@@ -112,8 +171,8 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
                 for ((main, sub, ch) in row) {
                     KeyButton(
                         main, sub,
-                        onLongPress = if (ch == '0') ({ number += "+" }) else null,
-                    ) { number += ch }
+                        onLongPress = if (ch == '0') ({ beep(ch); type("+") }) else null,
+                    ) { beep(ch); type(ch.toString()) }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -140,8 +199,8 @@ fun KeypadScreen(contacts: List<Contact>, initialNumber: String = "") {
                     .size(78.dp)
                     .clip(CircleShape)
                     .combinedClickable(
-                        onClick = { if (number.isNotEmpty()) number = number.dropLast(1) },
-                        onLongClick = { number = "" },
+                        onClick = { erase() },
+                        onLongClick = { field = TextFieldValue() },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
