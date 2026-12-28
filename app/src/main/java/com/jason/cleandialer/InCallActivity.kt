@@ -1,5 +1,8 @@
 package com.jason.cleandialer
 
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.Shadow
+import kotlin.math.abs
 import android.telecom.CallAudioState
 import android.widget.Toast
 import androidx.compose.material.icons.filled.Bluetooth
@@ -235,9 +238,11 @@ private fun CallUI(slideRequested: Boolean, onFinish: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (useSlider) {
-                        SlideToAnswer(onAnswer = { CallManager.answer(call) })
-                        Spacer(Modifier.height(28.dp))
-                        CallButton(Icons.Filled.CallEnd, "Decline", container = Color(0xFFD0101B)) {
+                        SlideControl("slide to answer", Icons.Filled.Call, Color(0xFF30B94D), toRight = true) {
+                            CallManager.answer(call)
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        SlideControl("slide to decline", Icons.Filled.CallEnd, Color(0xFFE0222D), toRight = false) {
                             CallManager.decline(call)
                         }
                     } else {
@@ -465,15 +470,18 @@ private fun CallButton(
     }
 }
 
-/** Drag the green knob to the right end to answer, like the iPhone lock-screen slider. */
+/** Drag the round button along the track: to the right to answer, to the left to decline. */
 @Composable
-private fun SlideToAnswer(onAnswer: () -> Unit) {
+private fun SlideControl(label: String, icon: ImageVector, color: Color, toRight: Boolean, onDone: () -> Unit) {
     val density = LocalDensity.current
     val knob = 64.dp
     var trackWidthPx by remember { mutableStateOf(0f) }
     var offsetPx by remember { mutableStateOf(0f) }
-    val knobPx = with(density) { knob.toPx() }
-    val maxOffset = (trackWidthPx - knobPx - with(density) { 8.dp.toPx() }).coerceAtLeast(1f)
+    val maxOffset = (trackWidthPx - with(density) { (knob + 8.dp).toPx() }).coerceAtLeast(1f)
+    val direction = if (toRight) 1 else -1
+    val phase = rememberInfiniteTransition(label = "chevrons").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "wave"
+    )
 
     Box(
         Modifier
@@ -481,35 +489,54 @@ private fun SlideToAnswer(onAnswer: () -> Unit) {
             .height(72.dp)
             .liquidGlass(RoundedCornerShape(50))
             .onSizeChanged { trackWidthPx = it.width.toFloat() },
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
-        Text(
-            "slide to answer",
-            color = Color.White.copy(alpha = (1f - offsetPx / maxOffset).coerceIn(0f, 1f) * 0.9f),
-            fontSize = 20.sp,
-            modifier = Modifier.align(Alignment.Center),
-        )
+        val fade = (1f - offsetPx / maxOffset).coerceIn(0f, 1f)
+        Row(
+            Modifier.align(Alignment.Center).padding(start = if (toRight) knob else 0.dp, end = if (toRight) 0.dp else knob),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val words: @Composable () -> Unit = {
+                Text(label, color = Color.White.copy(alpha = 0.9f * fade), fontSize = 17.sp, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+            // Three arrows that light up one after another in the sliding direction.
+            val arrows: @Composable () -> Unit = {
+                repeat(3) { i ->
+                    val order = if (toRight) i else 2 - i
+                    val shine = (1f - abs(phase.value * 5f - 1f - order)).coerceAtLeast(0f)
+                    val alpha = (0.25f + 0.75f * shine) * fade
+                    Text(
+                        if (toRight) "\u203A" else "\u2039",
+                        color = Color.White.copy(alpha = alpha),
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = LocalTextStyle.current.copy(
+                            shadow = Shadow(color.copy(alpha = fade), blurRadius = 4f + 28f * shine)
+                        ),
+                    )
+                }
+            }
+            if (toRight) { arrows(); words() } else { words(); arrows() }
+        }
         Box(
             Modifier
-                .padding(start = 4.dp)
-                .offset { IntOffset(offsetPx.toInt(), 0) }
+                .padding(horizontal = 4.dp)
+                .offset { IntOffset(direction * offsetPx.toInt(), 0) }
                 .size(knob)
                 .clip(CircleShape)
-                .background(Color(0xFF30B94D))
+                .background(color)
                 .pointerInput(maxOffset) {
                     detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (offsetPx >= maxOffset * 0.85f) onAnswer() else offsetPx = 0f
-                        },
+                        onDragEnd = { if (offsetPx >= maxOffset * 0.85f) onDone() else offsetPx = 0f },
                         onDragCancel = { offsetPx = 0f },
                     ) { change, drag ->
                         change.consume()
-                        offsetPx = (offsetPx + drag).coerceIn(0f, maxOffset)
+                        offsetPx = (offsetPx + direction * drag).coerceIn(0f, maxOffset)
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Call, "Answer", tint = Color.White, modifier = Modifier.size(30.dp))
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(30.dp))
         }
     }
 }
