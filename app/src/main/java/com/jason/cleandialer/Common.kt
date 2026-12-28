@@ -205,8 +205,8 @@ fun simSlotMap(context: Context): Map<String, Int> {
     val map = HashMap<String, Int>()
     try {
         val sm = context.getSystemService(SubscriptionManager::class.java)
-        val subs = sm.activeSubscriptionInfoList ?: return emptyMap()
-        if (subs.size < 2) return emptyMap()
+        val subs = sm.activeSubscriptionInfoList ?: emptyList()
+        if (subs.size == 1) return emptyMap()
         for (info in subs) {
             map[info.subscriptionId.toString()] = info.simSlotIndex
             val icc = try { info.iccId } catch (e: Exception) { null }
@@ -225,6 +225,9 @@ fun simSlotMap(context: Context): Map<String, Int> {
     } catch (e: Exception) {
         return emptyMap()
     }
+    // Some Android versions hide the SIM id: fall back to the order of the two SIMs.
+    val accounts = callCapableAccounts(context)
+    if (accounts.size >= 2) accounts.forEachIndexed { index, handle -> if (handle.id !in map) map[handle.id] = index }
     return map
 }
 

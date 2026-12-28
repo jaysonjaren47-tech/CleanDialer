@@ -1,5 +1,7 @@
 package com.jason.cleandialer
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CutCornerShape
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -185,9 +187,8 @@ fun RecentsScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(subtitle, color = colors.secondary, fontSize = 15.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                            Spacer(Modifier.weight(1f))
                             CallBadge(e, e.simAccountId?.let { simSlots[it] })
+                            Text(subtitle, color = colors.secondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Text(formatCallDate(e.date), color = colors.secondary, fontSize = 15.sp)
@@ -290,38 +291,38 @@ fun SearchBar(query: String, onChange: (String) -> Unit) {
     Spacer(Modifier.height(4.dp))
 }
 
-/** Small marker at the end of a recents row: the kind of call and, with two SIMs, which SIM it used. */
+/** In front of the label: a tiny SIM card with 1 or 2 (two SIMs only), then the direction arrow. */
 @Composable
 private fun CallBadge(e: CallEntry, slot: Int?) {
-    val kindIcon = when (e.type) {
+    val missed = e.isMissed || e.type == CallLog.Calls.BLOCKED_TYPE
+    val arrow = when (e.type) {
         CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> Icons.Filled.CallMissed
         CallLog.Calls.OUTGOING_TYPE -> Icons.Filled.CallMade
         CallLog.Calls.INCOMING_TYPE, CallLog.Calls.ANSWERED_EXTERNALLY_TYPE -> Icons.Filled.CallReceived
         else -> null
     }
-    val kindColor = when {
-        e.isMissed || e.type == CallLog.Calls.BLOCKED_TYPE -> colors.missed
-        e.isOutgoing -> colors.green
-        else -> colors.secondary
+    if (slot != null) {
+        // A missed call fills the whole card red; other calls keep a thin outline.
+        val color = if (missed) colors.missed else if (slot == 0) colors.accent else Color(0xFFFF9F0A)
+        val shape = CutCornerShape(topEnd = 5.dp)
+        Box(
+            Modifier
+                .size(width = 13.dp, height = 16.dp)
+                .clip(shape)
+                .background(if (missed) color else color.copy(alpha = 0.15f))
+                .border(1.dp, color, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "${slot + 1}", color = if (missed) Color.White else color,
+                fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.width(5.dp))
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (kindIcon != null) {
-            Icon(kindIcon, null, tint = kindColor, modifier = Modifier.size(16.dp))
-        }
-        if (slot != null) {
-            val simColor = if (slot == 0) colors.accent else Color(0xFFFF9F0A)
-            Spacer(Modifier.width(6.dp))
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(simColor.copy(alpha = 0.18f))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.SimCard, null, tint = simColor, modifier = Modifier.size(13.dp))
-                Spacer(Modifier.width(2.dp))
-                Text("${slot + 1}", color = simColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-        }
+    if (arrow != null) {
+        val tint = if (missed) colors.missed else if (e.isOutgoing) colors.green else colors.secondary
+        Icon(arrow, null, tint = tint, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
     }
 }
