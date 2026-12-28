@@ -11,6 +11,7 @@ import android.media.*
 import android.net.Uri
 import android.os.*
 import android.provider.*
+import android.telecom.CallAudioState
 import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.activity.ComponentActivity
@@ -39,6 +40,7 @@ object CallAudio {
     var recording by mutableStateOf(false)
     var last by mutableStateOf<Uri?>(null)
     private var thread: Thread? = null
+    private var sound = false
 
     fun start(c: Context) {
         if (thread != null || !c.has(Manifest.permission.RECORD_AUDIO)) return
@@ -53,7 +55,7 @@ object CallAudio {
         val mic = runCatching {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 8000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 8000)
                 .apply { startRecording() }
-        }.getOrNull() ?: return
+        }.getOrNull() ?: run { thread = null; return }
         val buf = ByteArray(800)
         val pcm = File(c.cacheDir, "call.pcm")
         var out: OutputStream? = null
@@ -65,11 +67,13 @@ object CallAudio {
             level = (peak / 9000f).coerceAtMost(1f)
             if (peak > 300) live = true
             if (recording) {
-                val target = out ?: pcm.outputStream().also { out = it }
+                val target = out ?: pcm.outputStream().also { out = it; sound = false }
+                if (peak > 300) sound = true
                 target.write(buf, 0, n)
             } else out?.let { it.close(); out = null; save(c, pcm) }
         }
         mic.release()
+        if (thread === Thread.currentThread()) thread = null
         level = 0f
         live = false
         out?.let { it.close(); save(c, pcm) }
@@ -77,7 +81,7 @@ object CallAudio {
 
     /** Writes a WAV file into Music/CallRecordings. */
     private fun save(c: Context, pcm: File) {
-        runCatching {
+        val saved = runCatching {
             val size = pcm.length().toInt()
             val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
             h.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
@@ -91,7 +95,11 @@ object CallAudio {
             val uri = c.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)!!
             c.contentResolver.openOutputStream(uri)!!.use { o -> o.write(h.array()); pcm.inputStream().use { it.copyTo(o) } }
             last = uri
-        }
+        }.isSuccess
+        val message = if (!saved) "Could not save the recording"
+        else if (!sound) "Saved, but it is silent. Check that Accessibility is still on."
+        else "Recording saved in Music/CallRecordings"
+        Handler(Looper.getMainLooper()).post { android.widget.Toast.makeText(c, message, android.widget.Toast.LENGTH_LONG).show() }
     }
 }
 
@@ -104,21 +112,86 @@ class VoiceAccessService : AccessibilityService() {
 @Composable
 fun RecordButton() {
     val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) CallAudio.start(context.applicationContext)
-    }
     TextButton(onClick = {
-        val allowed = Settings.Secure.getString(context.contentResolver, "enabled_accessibility_services")
-            ?.contains(context.packageName) == true
-        when {
-            !context.has(Manifest.permission.RECORD_AUDIO) -> ask.launch(Manifest.permission.RECORD_AUDIO)
-            !allowed -> context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            else -> {
-                CallAudio.start(context.applicationContext)
-                CallAudio.recording = !CallAudio.recording
-            }
+        if (!context.has(Manifest.permission.RECORD_AUDIO) || !canRecordInCalls(context)) {
+            // Set up in a normal window: permission pop-ups from the call screen drop you into other apps.
+            context.startActivity(Intent(context, RecordSetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (CallAudio.recording) {
+            CallAudio.recording = false
+        } else {
+            CallAudio.start(context.applicationContext)
+            // The microphone only hears the other person well through the loudspeaker.
+            if (CallManager.route.value == CallAudioState.ROUTE_EARPIECE) CallManager.setRoute(CallAudioState.ROUTE_SPEAKER)
+            CallAudio.recording = true
         }
     }) { Text(if (CallAudio.recording) "\u25CF Stop recording" else "\u25CB Record call", color = Color.White) }
+}
+
+fun canRecordInCalls(c: Context) =
+    Settings.Secure.getString(c.contentResolver, "enabled_accessibility_services")?.contains(c.packageName + "/") == true
+
+class RecordSetupActivity : ComponentActivity() {
+    private var mic by mutableStateOf(false)
+    private var access by mutableStateOf(false)
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        mic = granted
+        // Refused for good: only the app's settings page can allow it now.
+        if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) openAppInfo()
+    }
+
+    private fun openAppInfo() =
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppSettings.init(this)
+        setContent { DialerTheme { Screen() } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mic = has(Manifest.permission.RECORD_AUDIO)
+        access = canRecordInCalls(this)
+        if (mic && CallManager.ongoingCall()?.state == android.telecom.Call.STATE_ACTIVE) CallAudio.start(applicationContext)
+    }
+
+    /** Go back to the call, not to whichever app was open before it. */
+    override fun finish() {
+        if (CallManager.ongoingCall() != null) {
+            startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        super.finish()
+    }
+
+    @Composable
+    private fun Screen() {
+        Column(
+            Modifier.fillMaxSize().background(colors.background).systemBarsPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Set up call recording", color = colors.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Step("1. Allow the microphone", mic) { ask.launch(Manifest.permission.RECORD_AUDIO) }
+            Step("2. In Accessibility, turn on Clean Dialer call recording", access) {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            Step("3. Set battery saver to No restrictions", false) { openAppInfo() }
+            Text(
+                "Then tap Record call during a call. The speaker turns on so the other person can be heard. Tell them you are recording.",
+                color = colors.secondary, fontSize = 15.sp,
+            )
+            TextButton(onClick = { finish() }) { Text("Done") }
+        }
+    }
+
+    @Composable
+    private fun Step(label: String, done: Boolean, onClick: () -> Unit) {
+        Text(
+            if (done) "\u2713 $label" else label,
+            color = if (done) colors.green else colors.accent, fontSize = 17.sp,
+            modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), colors.surface)
+                .clickable(onClick = onClick).padding(16.dp),
+        )
+    }
 }
 
 private fun sensorListener(f: (Float, Float) -> Unit) = object : SensorEventListener {

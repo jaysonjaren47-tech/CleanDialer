@@ -203,9 +203,12 @@
         <activity android:name=".AfterCallActivity" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".VoiceAccessService" android:exported="true"
+            android:label="Clean Dialer call recording"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/voice_access" />
         </service>
+        <activity android:name=".RecordSetupActivity" android:exported="false"
+            android:taskAffinity="com.jason.cleandialer.record" android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 </manifest>
